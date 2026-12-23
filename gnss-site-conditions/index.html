@@ -1,0 +1,517 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GNSS site conditions and DOP</title>
+<meta name="claude:search" content="An interactive DOP simulator for introductory GIS showing how site conditions affect GNSS positioning. A top-down site map has buildings and trees you can move and resize and a receiver you can drag around. A skyplot shows which satellites are visible or blocked from that spot, with PDOP, HDOP and VDOP readouts and a map of positioning quality across the site. Scenarios cover an open field, a campus, an urban canyon and a forest edge, with a time-of-day slider and GPS, GLONASS and Galileo constellations.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@600&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: a survey sheet. Scenario strip on top, the site plan on the left, the sky and the numbers on the right. */
+:root{
+  --bg:#f2f4f3; --panel:#ffffff; --ink:#15212b; --muted:#5a6873; --rule:#d3dadd;
+  --land:#cfc8b3; --tree:#9db89a; --hl:#fff3c4;
+  --gps:#257de0; --glo:#f47230; --gal:#00b894;
+  --h1:#cce3fd; --h2:#84b9f3; --h3:#338ced; --h4:#1b64be; --h5:#0e3d7e; --nofix:#9a9a9a;
+  --good:#1f7a4d; --warn:#b25a00; --bad:#b3261e;
+  --display:"IBM Plex Sans Condensed","Arial Narrow",Arial,sans-serif;
+  --body:"IBM Plex Sans","Segoe UI",Helvetica,Arial,sans-serif;
+  --mono:"IBM Plex Mono",Consolas,"Courier New",monospace;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    color-scheme:dark;
+    --bg:#0f161b; --panel:#172129; --ink:#e7edf0; --muted:#97a6b0; --rule:#2c3a44;
+    --land:#575341; --tree:#3d5a3f; --hl:#3d3718;
+    --gps:#338ced; --glo:#e76624; --gal:#00a888;
+    --h1:#0e3d7e; --h2:#1b64be; --h3:#338ced; --h4:#84b9f3; --h5:#cce3fd; --nofix:#5c5c5c;
+    --good:#62d39a; --warn:#ffb45e; --bad:#ff8a80;
+  }
+}
+:root[data-theme="dark"]{
+  color-scheme:dark;
+  --bg:#0f161b; --panel:#172129; --ink:#e7edf0; --muted:#97a6b0; --rule:#2c3a44;
+  --land:#575341; --tree:#3d5a3f; --hl:#3d3718;
+  --gps:#338ced; --glo:#e76624; --gal:#00a888;
+  --h1:#0e3d7e; --h2:#1b64be; --h3:#338ced; --h4:#84b9f3; --h5:#cce3fd; --nofix:#5c5c5c;
+  --good:#62d39a; --warn:#ffb45e; --bad:#ff8a80;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font-family:var(--body);font-size:15px;line-height:1.45}
+.wrap{max-width:1320px;margin:0 auto;padding:18px 20px 28px;display:flex;flex-direction:column;gap:14px}
+header{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 18px}
+h1{font-family:var(--display);font-weight:600;font-size:26px;letter-spacing:.01em;margin:0;text-wrap:balance}
+header p{margin:0;color:var(--muted);max-width:65ch}
+button{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--gps);outline-offset:2px}
+
+.story{background:var(--panel);border:1px solid var(--rule);border-radius:6px;padding:10px 12px;display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px}
+.story .text{flex:1 1 380px;min-width:0}
+.story .kicker{font-family:var(--mono);font-size:12px;color:var(--muted)}
+.story h2{font-family:var(--display);font-size:19px;margin:0;font-weight:600}
+.story p{margin:2px 0 0;max-width:80ch}
+.seg{display:flex;flex-wrap:wrap;gap:6px}
+.btn{background:var(--bg);border:1px solid var(--rule);border-radius:5px;padding:7px 13px;cursor:pointer;font-weight:500}
+.btn:hover{border-color:var(--ink)}
+.btn[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.btn.sm{padding:5px 10px;font-size:13.5px}
+
+.main{display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:14px;align-items:start}
+@media (max-width:940px){.main{grid-template-columns:minmax(0,1fr)}}
+.left{display:flex;flex-direction:column;gap:10px;min-width:0}
+.stage{background:var(--panel);border:1px solid var(--rule);border-radius:6px;position:relative;aspect-ratio:10/7.2;max-height:80vh;min-height:300px;width:100%}
+canvas{display:block;width:100%;height:100%;border-radius:6px}
+#cv{touch-action:none;cursor:crosshair}
+.legend{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;font-size:12.5px;color:var(--ink)}
+.legend b{font-weight:500;color:var(--muted)}
+.legend span{display:inline-flex;align-items:center;gap:5px}
+.sw{width:16px;height:12px;border-radius:2px;display:inline-block;border:1px solid var(--rule)}
+.mk{width:11px;height:11px;display:inline-block}
+.mk.c{border-radius:50%;background:var(--gps)} .mk.s{background:var(--glo)}
+.mk.t{width:0;height:0;border-left:6px solid transparent;border-right:6px solid transparent;border-bottom:11px solid var(--gal)}
+.mk.o{border-radius:50%;border:1.5px solid var(--muted)}
+.mk.sh{background:var(--muted);opacity:.35;width:16px}
+
+.side{display:flex;flex-direction:column;gap:14px;min-width:0}
+.card{background:var(--panel);border:1px solid var(--rule);border-radius:6px;padding:12px 14px;display:flex;flex-direction:column;gap:10px}
+.card h3{font-family:var(--display);font-size:15px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;margin:0;color:var(--muted)}
+.sky{aspect-ratio:1/1;width:100%;max-width:372px;align-self:center}
+.tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.tile{border:1px solid var(--rule);border-radius:5px;padding:6px 8px;min-width:0}
+.tile .k{font-size:12px;color:var(--muted)}
+.tile .v{font-family:var(--mono);font-size:20px;font-weight:500;font-variant-numeric:tabular-nums}
+.pill{display:inline-block;border-radius:99px;padding:2px 10px;font-size:13px;font-weight:500;border:1.5px solid currentColor}
+.pill.ok{color:var(--good)} .pill.mid{color:var(--warn)} .pill.no{color:var(--bad)}
+.verdict{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}
+.small{font-size:12.5px;color:var(--muted);margin:0}
+.ctl{display:flex;flex-direction:column;gap:3px}
+.ctl .top{display:flex;justify-content:space-between;gap:10px;font-size:13.5px}
+.ctl .top span{font-family:var(--mono);font-size:12.5px;color:var(--muted);text-align:right}
+input[type=range]{width:100%;accent-color:var(--ink)}
+.row{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center}
+label.chk{display:flex;align-items:center;gap:6px;cursor:pointer}
+details summary{cursor:pointer;font-weight:500}
+table{border-collapse:collapse;width:100%;margin-top:6px}
+th,td{text-align:right;padding:3px 6px;border-bottom:1px solid var(--rule)}
+th:first-child,td:first-child{text-align:left;padding-left:0}
+thead th{font-weight:500;font-size:12.5px;color:var(--muted)}
+td{font-family:var(--mono);font-size:12.5px;font-variant-numeric:tabular-nums;white-space:nowrap}
+tr.off td{color:var(--muted)}
+#tip{position:fixed;z-index:5;pointer-events:none;background:var(--ink);color:var(--bg);font-size:12.5px;padding:4px 8px;border-radius:4px;display:none;max-width:240px}
+footer{color:var(--muted);font-size:13px;max-width:100ch}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>GNSS site conditions and DOP</h1>
+    <p>Where you set up the receiver decides which satellites it can see, and that decides how good the position is.</p>
+  </header>
+
+  <section class="story" aria-label="Scenario">
+    <div class="text" aria-live="polite">
+      <div class="kicker">Scenario</div>
+      <h2 id="scTitle"></h2>
+      <p id="scText"></p>
+    </div>
+    <div class="seg" id="scBtns" role="group" aria-label="Choose a scenario"></div>
+  </section>
+
+  <div class="main">
+    <div class="left">
+      <div class="stage" id="stage">
+        <canvas id="cv" tabindex="0" role="img" aria-label="Top-down plan of the site with buildings, trees and the receiver. Use the arrow keys to move the receiver."></canvas>
+      </div>
+      <div class="legend" id="heatLegend">
+        <b>PDOP across the site</b>
+        <span><i class="sw" style="background:var(--h1)"></i>under 2</span>
+        <span><i class="sw" style="background:var(--h2)"></i>2 to 4</span>
+        <span><i class="sw" style="background:var(--h3)"></i>4 to 6</span>
+        <span><i class="sw" style="background:var(--h4)"></i>6 to 10</span>
+        <span><i class="sw" style="background:var(--h5)"></i>over 10</span>
+        <span><i class="sw" style="background:var(--nofix)"></i>no fix</span>
+      </div>
+      <p class="small">Click or drag to place the receiver. Drag a building or tree to move it, and click one to change its height. Dragging the receiver onto a building puts it on the roof.</p>
+    </div>
+
+    <aside class="side">
+      <div class="card">
+        <h3>The sky from the receiver</h3>
+        <div class="sky"><canvas id="sky" role="img" aria-label="Skyplot: satellites by compass direction and height above the horizon, with the sky hidden by obstacles shaded."></canvas></div>
+        <div class="legend">
+          <span><i class="mk c"></i>GPS</span><span><i class="mk s"></i>GLONASS</span><span><i class="mk t"></i>Galileo</span>
+          <span><i class="mk o"></i>blocked</span><span><i class="mk sh"></i>sky hidden</span>
+        </div>
+        <div class="verdict"><span class="pill" id="verdict"></span><span id="verdictText"></span></div>
+        <div class="tiles">
+          <div class="tile"><div class="k">Satellites</div><div class="v" id="tN"></div></div>
+          <div class="tile"><div class="k">PDOP</div><div class="v" id="tP"></div></div>
+          <div class="tile"><div class="k">HDOP</div><div class="v" id="tH"></div></div>
+          <div class="tile"><div class="k">VDOP</div><div class="v" id="tV"></div></div>
+        </div>
+        <p class="small" id="errText"></p>
+        <details>
+          <summary>Satellite table</summary>
+          <table><thead><tr><th>Satellite</th><th>Azimuth</th><th>Elevation</th><th>Status</th></tr></thead><tbody id="tbody"></tbody></table>
+        </details>
+      </div>
+
+      <div class="card">
+        <h3>Conditions</h3>
+        <div class="row" role="group" aria-label="Constellations">
+          <label class="chk"><input type="checkbox" id="sysG"><i class="mk c"></i>GPS</label>
+          <label class="chk"><input type="checkbox" id="sysR"><i class="mk s"></i>GLONASS</label>
+          <label class="chk"><input type="checkbox" id="sysE"><i class="mk t"></i>Galileo</label>
+        </div>
+        <div class="ctl">
+          <div class="top"><label for="time">Time of day</label><span id="timeVal"></span></div>
+          <div class="row" style="flex-wrap:nowrap"><input type="range" id="time" min="0" max="1435" step="5"><button class="btn sm" id="play" type="button">Play</button></div>
+        </div>
+        <div class="ctl">
+          <div class="top"><label for="mask">Elevation mask</label><span id="maskVal"></span></div>
+          <input type="range" id="mask" min="0" max="30" step="1">
+        </div>
+        <div class="ctl" id="selBox">
+          <div class="top"><label for="selH" id="selLabel">Selected obstacle height</label><span id="selVal"></span></div>
+          <input type="range" id="selH" min="2" max="80" step="1">
+        </div>
+        <div class="row">
+          <label class="chk"><input type="checkbox" id="heat">PDOP map</label>
+          <label class="chk"><input type="checkbox" id="lines">Sight lines</label>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <footer>
+    This is a simulation. The three constellations are simplified, evenly spaced versions of the real ones (24 satellites each, at their real orbit heights and inclinations) seen from 45° N, so the sky will not match a real almanac for any date. Obstacles block signals completely; real tree canopy weakens signals and buildings also reflect them (multipath), which this page does not model. The antenna is 2 m above the ground or roof. Error estimates assume each distance is good to about 3 m.
+  </footer>
+</div>
+<div id="tip" role="status"></div>
+
+<script>
+(function(){
+"use strict";
+const RAD=Math.PI/180,TAU=2*Math.PI,MW=200,MH=140,ANT=2,CELL=4,UERE=3;
+const $=id=>document.getElementById(id);
+
+// ---------- Constellations ----------
+const SYS={
+  G:{name:"GPS",a:26559.7,inc:55,planes:6,per:4,F:2,col:"gps",shape:"c"},
+  R:{name:"GLONASS",a:25508,inc:64.8,planes:3,per:8,F:1,col:"glo",shape:"s"},
+  E:{name:"Galileo",a:29600,inc:56,planes:3,per:8,F:1,col:"gal",shape:"t"}
+};
+const MU=398600.4418,WE=7.2921159e-5,REARTH=6371,LAT=45*RAD;
+const SITE=[REARTH*Math.cos(LAT),0,REARTH*Math.sin(LAT)],UP=[Math.cos(LAT),0,Math.sin(LAT)],NO=[-Math.sin(LAT),0,Math.cos(LAT)];
+function sky(tSec,sys){
+  const out=[];
+  Object.keys(SYS).forEach(key=>{
+    if(!sys[key])return;const c=SYS[key],n=Math.sqrt(MU/Math.pow(c.a,3)),ci=Math.cos(c.inc*RAD),si=Math.sin(c.inc*RAD),th=WE*tSec;
+    let id=0;
+    for(let p=0;p<c.planes;p++)for(let s=0;s<c.per;s++){
+      id++;
+      const Om=TAU*p/c.planes+(key==="R"?0.4:key==="E"?0.9:0),u=TAU*s/c.per+TAU*c.F*p/(c.planes*c.per)+n*tSec;
+      const xp=c.a*Math.cos(u),yp=c.a*Math.sin(u);
+      const X=xp*Math.cos(Om)-yp*ci*Math.sin(Om),Y=xp*Math.sin(Om)+yp*ci*Math.cos(Om),Zz=yp*si;
+      const xe=X*Math.cos(th)+Y*Math.sin(th),ye=-X*Math.sin(th)+Y*Math.cos(th);
+      const d=[xe-SITE[0],ye-SITE[1],Zz-SITE[2]],r=Math.hypot(d[0],d[1],d[2]);
+      const e=d[1]/r,nn=(d[0]*NO[0]+d[2]*NO[2])/r,uu=(d[0]*UP[0]+d[2]*UP[2])/r;
+      if(uu<=0.005)continue;
+      const el=Math.asin(uu),az=(Math.atan2(e,nn)+TAU)%TAU,h=Math.hypot(e,nn);
+      out.push({id:key+String(id).padStart(2,"0"),sys:key,e,n:nn,u:uu,el:el/RAD,az:az/RAD,tan:uu/h,dx:e/h,dy:nn/h});
+    }
+  });
+  return out;
+}
+
+// ---------- Scenarios ----------
+const SC={
+  field:{t:"Open field",x:"Almost nothing blocks the sky, so the receiver sees every satellite above the mask and the geometry is as good as it gets. Use this as the baseline. Try raising the elevation mask and watch the numbers get worse.",
+    rx:[100,70],o:[{k:"b",x:158,y:104,w:14,d:10,h:4},{k:"t",x:40,y:30,r:7,h:10}]},
+  campus:{t:"Campus",x:"A few mid-rise buildings and trees. Most of the site is fine, but close to a wall half the sky disappears. Drag the receiver from the middle of the quad up against the north face of a building and compare.",
+    rx:[98,62],o:[{k:"b",x:26,y:82,w:52,d:36,h:15},{k:"b",x:112,y:86,w:62,d:30,h:25},{k:"b",x:124,y:18,w:46,d:36,h:12},{k:"t",x:60,y:42,r:9,h:14},{k:"t",x:82,y:28,r:8,h:12},{k:"t",x:38,y:24,r:9,h:15},{k:"t",x:184,y:70,r:8,h:13}]},
+  canyon:{t:"Urban canyon",x:"Tall buildings line an east to west street. From the street the receiver only sees a strip of sky, so the satellites it has are lined up and the DOP is poor. Move to the intersection, then onto a roof. Then switch on more constellations.",
+    rx:[52,70],o:[{k:"b",x:8,y:84,w:80,d:48,h:45},{k:"b",x:112,y:84,w:80,d:48,h:60},{k:"b",x:8,y:8,w:80,d:48,h:40},{k:"b",x:112,y:8,w:80,d:48,h:35}]},
+  forest:{t:"Forest edge",x:"Dense trees to the west, open ground to the east. Under the canopy there is no fix at all. Just outside it the western sky is hidden. Walk the receiver east and see how far you must go before the position is good.",
+    rx:[88,70],o:(function(){const o=[];let s=7;const r=()=>{s=(s*1103515245+12345)&0x7fffffff;return s/0x7fffffff};
+      for(let x=10;x<80;x+=15)for(let y=12;y<135;y+=15)o.push({k:"t",x:x+r()*7-3,y:y+r()*7-3,r:7+r()*3,h:18+Math.round(r()*8)});return o})()}
+};
+const DEF={sc:"campus",o:null,rx:98,ry:62,time:600,G:true,R:false,E:false,mask:10,heat:true,lines:true,sel:-1};
+let state=JSON.parse(JSON.stringify(DEF));state.o=JSON.parse(JSON.stringify(SC.campus.o));
+
+// ---------- Visibility and DOP ----------
+function inside(o,x,y){return o.k==="b"?(x>=o.x&&x<=o.x+o.w&&y>=o.y&&y<=o.y+o.d):Math.hypot(x-o.x,y-o.y)<=o.r}
+function siteAt(x,y){
+  let hr=ANT,roof=-1,canopy=false;
+  state.o.forEach((o,i)=>{if(inside(o,x,y)){if(o.k==="b"){if(o.h+ANT>hr){hr=o.h+ANT;roof=i}}else canopy=true}});
+  if(roof>=0)canopy=false;
+  return{hr,roof,canopy};
+}
+function entry(o,x,y,dx,dy){ // distance along the ray to where it enters the footprint, or -1
+  if(o.k==="b"){
+    let t0=-Infinity,t1=Infinity;
+    if(Math.abs(dx)<1e-9){if(x<o.x||x>o.x+o.w)return-1}else{let a=(o.x-x)/dx,b=(o.x+o.w-x)/dx;if(a>b){const c=a;a=b;b=c}t0=Math.max(t0,a);t1=Math.min(t1,b)}
+    if(Math.abs(dy)<1e-9){if(y<o.y||y>o.y+o.d)return-1}else{let a=(o.y-y)/dy,b=(o.y+o.d-y)/dy;if(a>b){const c=a;a=b;b=c}t0=Math.max(t0,a);t1=Math.min(t1,b)}
+    return(t1>=t0&&t1>0&&t0>0)?t0:-1;
+  }
+  const fx=x-o.x,fy=y-o.y,b=fx*dx+fy*dy,c=fx*fx+fy*fy-o.r*o.r,disc=b*b-c;
+  if(disc<=0||c<=0)return-1;const t=-b-Math.sqrt(disc);return t>0?t:-1;
+}
+// returns distance to the blocking obstacle, or 0 if the satellite is visible
+function blockDist(site,x,y,s){
+  if(site.canopy)return 0.01;
+  let best=0;
+  for(let i=0;i<state.o.length;i++){
+    if(i===site.roof)continue;const o=state.o[i];if(o.h<=site.hr)continue;
+    const t=entry(o,x,y,s.dx,s.dy);
+    if(t>0&&site.hr+s.tan*t<o.h&&(best===0||t<best))best=t;
+  }
+  return best;
+}
+function dop(list){
+  if(list.length<4)return null;
+  const A=[[0,0,0,0],[0,0,0,0],[0,0,0,0],[0,0,0,0]];
+  list.forEach(s=>{const g=[-s.e,-s.n,-s.u,1];for(let a=0;a<4;a++)for(let b=0;b<4;b++)A[a][b]+=g[a]*g[b]});
+  const M=A.map((r,i)=>r.concat([0,0,0,0].map((_,j)=>i===j?1:0)));
+  for(let c=0;c<4;c++){let p=c;for(let r=c+1;r<4;r++)if(Math.abs(M[r][c])>Math.abs(M[p][c]))p=r;
+    if(Math.abs(M[p][c])<1e-7)return null;const tmp=M[c];M[c]=M[p];M[p]=tmp;
+    const d=M[c][c];for(let k=0;k<8;k++)M[c][k]/=d;
+    for(let r=0;r<4;r++)if(r!==c){const f=M[r][c];if(f)for(let k=0;k<8;k++)M[r][k]-=f*M[c][k]}}
+  const q=[M[0][4],M[1][5],M[2][6],M[3][7]];
+  if(q.some(v=>!(v>0)))return null;
+  const P=Math.sqrt(q[0]+q[1]+q[2]);if(P>99)return null;
+  return{h:Math.sqrt(q[0]+q[1]),v:Math.sqrt(q[2]),p:P};
+}
+function evalAt(x,y,sats){
+  const site=siteAt(x,y),used=[];
+  for(const s of sats){if(s.el<state.mask)continue;if(blockDist(site,x,y,s)===0)used.push(s)}
+  return{n:used.length,d:dop(used)};
+}
+
+let sats=[],heat=null,rcv=null,col={},playTimer=null;
+const GW=MW/CELL,GH=MH/CELL;
+function recompute(doHeat){
+  sats=sky(state.time*60,state);
+  const site=siteAt(state.rx,state.ry);
+  const list=sats.map(s=>{const below=s.el<state.mask,bd=below?0:blockDist(site,state.rx,state.ry,s);return{s,below,bd,used:!below&&bd===0}});
+  // obstruction outline for the skyplot
+  const outline=[];
+  for(let az=0;az<360;az+=2){
+    let el=0;
+    if(site.canopy)el=90;else{const dx=Math.sin(az*RAD),dy=Math.cos(az*RAD);
+      state.o.forEach((o,i)=>{if(i===site.roof||o.h<=site.hr)return;const t=entry(o,state.rx,state.ry,dx,dy);if(t>0)el=Math.max(el,Math.atan((o.h-site.hr)/t)/RAD)})}
+    outline.push(el);
+  }
+  rcv={site,list,outline,used:list.filter(l=>l.used),d:dop(list.filter(l=>l.used).map(l=>l.s))};
+  if(doHeat!==false&&state.heat){
+    heat=[];for(let j=0;j<GH;j++)for(let i=0;i<GW;i++)heat.push(evalAt((i+.5)*CELL,(j+.5)*CELL,sats));
+  }
+}
+const cls=d=>!d?5:d.p<2?0:d.p<4?1:d.p<6?2:d.p<10?3:4;
+
+// ---------- Drawing ----------
+const cv=$("cv"),ctx=cv.getContext("2d"),sk=$("sky"),sx=sk.getContext("2d"),stage=$("stage");
+let W=600,Hh=420,SW=340;
+function readColors(){
+  const cs=getComputedStyle(document.documentElement);
+  ["bg","panel","ink","muted","rule","land","tree","gps","glo","gal","h1","h2","h3","h4","h5","nofix"].forEach(k=>col[k]=cs.getPropertyValue("--"+k).trim());
+}
+function mview(){const pad=14,s=Math.min((W-2*pad)/MW,(Hh-2*pad)/MH);return{s,ox:(W-MW*s)/2,oy:(Hh-MH*s)/2}}
+function drawMap(){
+  const v=mview(),X=x=>v.ox+x*v.s,Y=y=>v.oy+(MH-y)*v.s;
+  const font=(px,w)=>{ctx.font=(w||400)+" "+px+"px 'IBM Plex Sans','Segoe UI',Arial,sans-serif"};
+  ctx.clearRect(0,0,W,Hh);ctx.lineJoin="round";ctx.lineCap="round";
+  ctx.fillStyle=col.bg;ctx.fillRect(X(0),Y(MH),MW*v.s,MH*v.s);
+  if(state.heat&&heat){
+    const hc=[col.h1,col.h2,col.h3,col.h4,col.h5,col.nofix];
+    for(let j=0;j<GH;j++)for(let i=0;i<GW;i++){ctx.fillStyle=hc[cls(heat[j*GW+i].d)];ctx.fillRect(X(i*CELL),Y((j+1)*CELL),CELL*v.s+0.6,CELL*v.s+0.6)}
+  }
+  ctx.strokeStyle=col.rule;ctx.lineWidth=1;ctx.strokeRect(X(0),Y(MH),MW*v.s,MH*v.s);
+  // obstacles
+  state.o.forEach((o,i)=>{
+    const sel=i===state.sel;
+    ctx.beginPath();
+    if(o.k==="b")ctx.rect(X(o.x),Y(o.y+o.d),o.w*v.s,o.d*v.s);else ctx.arc(X(o.x),Y(o.y),o.r*v.s,0,TAU);
+    ctx.fillStyle=o.k==="b"?col.land:col.tree;ctx.globalAlpha=o.k==="b"?1:.9;ctx.fill();ctx.globalAlpha=1;
+    ctx.strokeStyle=col.ink;ctx.lineWidth=sel?3:1.2;ctx.stroke();
+    const cxo=o.k==="b"?X(o.x+o.w/2):X(o.x),cyo=o.k==="b"?Y(o.y+o.d/2):Y(o.y);
+    font(o.k==="b"?12.5:11,500);ctx.fillStyle=col.ink;ctx.textAlign="center";ctx.textBaseline="middle";
+    if(o.k==="b"||o.r*v.s>13)ctx.fillText(o.h+" m",cxo,cyo);
+  });
+  // sight lines
+  const rx=X(state.rx),ry=Y(state.ry);
+  if(state.lines&&rcv){
+    rcv.list.forEach(l=>{
+      if(l.below)return;const s=l.s;
+      if(l.used){ctx.strokeStyle=col.ink;ctx.globalAlpha=.75;ctx.lineWidth=1.5;ctx.setLineDash([]);
+        ctx.beginPath();ctx.moveTo(rx,ry);ctx.lineTo(X(state.rx+s.dx*22),Y(state.ry+s.dy*22));ctx.stroke()}
+      else if(!rcv.site.canopy){const hx=X(state.rx+s.dx*l.bd),hy=Y(state.ry+s.dy*l.bd);
+        ctx.strokeStyle=col.ink;ctx.globalAlpha=.6;ctx.lineWidth=1.2;ctx.setLineDash([3,4]);
+        ctx.beginPath();ctx.moveTo(rx,ry);ctx.lineTo(hx,hy);ctx.stroke();ctx.setLineDash([]);ctx.globalAlpha=1;ctx.lineWidth=2;
+        ctx.beginPath();ctx.moveTo(hx-4,hy-4);ctx.lineTo(hx+4,hy+4);ctx.moveTo(hx-4,hy+4);ctx.lineTo(hx+4,hy-4);ctx.stroke()}
+      ctx.globalAlpha=1;
+    });
+  }
+  // receiver
+  ctx.beginPath();ctx.arc(rx,ry,8,0,TAU);ctx.fillStyle=col.ink;ctx.fill();ctx.strokeStyle=col.panel;ctx.lineWidth=3;ctx.stroke();
+  ctx.beginPath();ctx.arc(rx,ry,2.5,0,TAU);ctx.fillStyle=col.panel;ctx.fill();
+  if(rcv){const lab=rcv.site.roof>=0?"receiver, on the roof":rcv.site.canopy?"receiver, under canopy":"receiver";
+    font(12.5,600);const tw=ctx.measureText(lab).width,lx=Math.min(X(MW)-tw/2-6,Math.max(X(0)+tw/2+6,rx)),ly=ry+(state.ry<14?-20:20);
+    ctx.fillStyle=col.panel;ctx.globalAlpha=.88;ctx.fillRect(lx-tw/2-4,ly-9,tw+8,18);ctx.globalAlpha=1;
+    ctx.fillStyle=col.ink;ctx.textAlign="center";ctx.textBaseline="middle";ctx.fillText(lab,lx,ly)}
+  // north arrow and scale bar
+  const nx=X(MW)-20,ny=Y(MH)+34;ctx.strokeStyle=col.ink;ctx.fillStyle=col.ink;ctx.lineWidth=2;
+  ctx.beginPath();ctx.moveTo(nx,ny+12);ctx.lineTo(nx,ny-12);ctx.stroke();ctx.beginPath();ctx.moveTo(nx-5,ny-5);ctx.lineTo(nx,ny-13);ctx.lineTo(nx+5,ny-5);ctx.closePath();ctx.fill();
+  font(12,600);ctx.textAlign="center";ctx.textBaseline="bottom";ctx.fillText("N",nx,ny-15);
+  const bx=X(0)+10,by=Y(0)-10;ctx.beginPath();ctx.moveTo(bx,by);ctx.lineTo(bx+20*v.s,by);ctx.moveTo(bx,by-4);ctx.lineTo(bx,by+4);ctx.moveTo(bx+20*v.s,by-4);ctx.lineTo(bx+20*v.s,by+4);ctx.stroke();
+  font(12,500);ctx.textAlign="left";ctx.fillText("20 m",bx,by-6);
+}
+let skyPts=[];
+function drawSky(){
+  const c=SW/2,R=SW/2-22,font=(px,w)=>{sx.font=(w||400)+" "+px+"px 'IBM Plex Sans','Segoe UI',Arial,sans-serif"};
+  const P=(az,el)=>{const r=R*(90-el)/90;return[c+r*Math.sin(az*RAD),c-r*Math.cos(az*RAD)]};
+  sx.clearRect(0,0,SW,SW);
+  sx.beginPath();sx.arc(c,c,R,0,TAU);sx.fillStyle=col.bg;sx.fill();
+  // hidden sky
+  if(rcv){
+    sx.beginPath();sx.arc(c,c,R,0,TAU);
+    const o=rcv.outline;for(let i=o.length;i>=0;i--){const p=P((i%o.length)*2,Math.min(90,o[i%o.length]));i===o.length?sx.moveTo(p[0],p[1]):sx.lineTo(p[0],p[1])}
+    sx.closePath();sx.fillStyle=col.muted;sx.globalAlpha=.35;sx.fill("evenodd");sx.globalAlpha=1;
+  }
+  sx.strokeStyle=col.rule;sx.lineWidth=1;
+  [0,30,60].forEach(e=>{sx.beginPath();sx.arc(c,c,R*(90-e)/90,0,TAU);sx.stroke()});
+  for(let a=0;a<360;a+=45){const p=P(a,0);sx.beginPath();sx.moveTo(c,c);sx.lineTo(p[0],p[1]);sx.stroke()}
+  if(state.mask>0){sx.setLineDash([4,4]);sx.strokeStyle=col.ink;sx.globalAlpha=.7;sx.beginPath();sx.arc(c,c,R*(90-state.mask)/90,0,TAU);sx.stroke();sx.setLineDash([]);sx.globalAlpha=1}
+  font(12.5,600);sx.fillStyle=col.ink;sx.textAlign="center";sx.textBaseline="middle";
+  [["N",0],["E",90],["S",180],["W",270]].forEach(d=>{const r=R+12;sx.fillText(d[0],c+r*Math.sin(d[1]*RAD),c-r*Math.cos(d[1]*RAD))});
+  font(10.5);sx.fillStyle=col.muted;sx.textAlign="left";
+  [30,60].forEach(e=>sx.fillText(e+"°",c+3,c-R*(90-e)/90+8));
+  skyPts=[];
+  if(!rcv)return;
+  rcv.list.forEach(l=>{
+    const s=l.s,p=P(s.az,s.el),k=SYS[s.sys],cc=col[k.col];
+    skyPts.push({x:p[0],y:p[1],l});
+    sx.beginPath();
+    if(k.shape==="c")sx.arc(p[0],p[1],5.5,0,TAU);
+    else if(k.shape==="s")sx.rect(p[0]-5,p[1]-5,10,10);
+    else{sx.moveTo(p[0],p[1]-6.5);sx.lineTo(p[0]+6.5,p[1]+5);sx.lineTo(p[0]-6.5,p[1]+5);sx.closePath()}
+    if(l.used){sx.fillStyle=cc;sx.fill();sx.strokeStyle=col.panel;sx.lineWidth=2;sx.stroke()}
+    else{sx.fillStyle=col.panel;sx.fill();sx.strokeStyle=col.muted;sx.lineWidth=1.5;sx.stroke()}
+    font(10.5,l.used?600:400);sx.fillStyle=l.used?col.ink:col.muted;sx.textAlign="left";sx.textBaseline="middle";
+    if(rcv.list.length<=16||l.used)sx.fillText(s.id,p[0]+8,p[1]);
+  });
+}
+
+// ---------- Readouts ----------
+function hhmm(m){return String(Math.floor(m/60)).padStart(2,"0")+":"+String(m%60).padStart(2,"0")}
+function readouts(){
+  const d=rcv.d,n=rcv.used.length,above=rcv.list.length;
+  $("tN").textContent=n;$("tP").textContent=d?d.p.toFixed(1):"—";$("tH").textContent=d?d.h.toFixed(1):"—";$("tV").textContent=d?d.v.toFixed(1):"—";
+  const vd=$("verdict"),names=["Excellent","Good","Moderate","Poor","Very poor"],k=cls(d);
+  vd.className="pill "+(k<=1?"ok":k<=3?"mid":"no");vd.textContent=d?names[k]:"No fix";
+  const hidden=rcv.list.filter(l=>!l.below&&!l.used).length,masked=rcv.list.filter(l=>l.below).length;
+  $("verdictText").textContent=n+" of "+above+" satellites in the sky are usable"+(hidden?", "+hidden+" blocked by obstacles":"")+(masked?", "+masked+" under the mask":"")+".";
+  $("errText").textContent=d?"Expected error: about ±"+(d.h*UERE).toFixed(0)+" m horizontally and ±"+(d.v*UERE).toFixed(0)+" m vertically.":
+    (rcv.site.canopy?"Under the canopy every signal is blocked.":n<4?"A position needs at least four satellites.":"The usable satellites are too nearly in a line to give a position.");
+  $("tbody").innerHTML=rcv.list.slice().sort((a,b)=>b.s.el-a.s.el).map(l=>'<tr class="'+(l.used?"":"off")+'"><td>'+l.s.id+"</td><td>"+l.s.az.toFixed(0)+"°</td><td>"+l.s.el.toFixed(0)+"°</td><td>"+(l.used?"used":l.below?"under mask":"blocked")+"</td></tr>").join("");
+}
+function syncUI(){
+  $("scTitle").textContent=SC[state.sc].t;$("scText").textContent=SC[state.sc].x;
+  $("scBtns").innerHTML=Object.keys(SC).map(k=>'<button class="btn" type="button" data-k="'+k+'" aria-pressed="'+(k===state.sc)+'">'+SC[k].t+"</button>").join("");
+  $("sysG").checked=state.G;$("sysR").checked=state.R;$("sysE").checked=state.E;
+  $("time").value=state.time;$("timeVal").textContent=hhmm(state.time);
+  $("mask").value=state.mask;$("maskVal").textContent=state.mask+"° above the horizon";
+  $("heat").checked=state.heat;$("lines").checked=state.lines;$("heatLegend").style.visibility=state.heat?"visible":"hidden";
+  const o=state.o[state.sel];
+  $("selH").disabled=!o;$("selH").value=o?o.h:10;
+  $("selLabel").textContent=o?(o.k==="b"?"Selected building height":"Selected tree height"):"Obstacle height";
+  $("selVal").textContent=o?o.h+" m":"click a building or tree";
+  $("play").textContent=playTimer?"Pause":"Play";
+}
+function refresh(doHeat){recompute(doHeat);readouts();drawMap();drawSky()}
+function update(doHeat){syncUI();refresh(doHeat)}
+
+// ---------- Events ----------
+$("scBtns").addEventListener("click",e=>{const b=e.target.closest("[data-k]");if(!b)return;const k=b.dataset.k;
+  state.sc=k;state.o=JSON.parse(JSON.stringify(SC[k].o));state.rx=SC[k].rx[0];state.ry=SC[k].rx[1];state.sel=-1;update();
+  const nb=$("scBtns").querySelector('[data-k="'+k+'"]');if(nb)nb.focus()});
+["G","R","E"].forEach(k=>$("sys"+k).addEventListener("change",e=>{state[k]=e.target.checked;update()}));
+$("time").addEventListener("input",e=>{state.time=+e.target.value;update()});
+$("mask").addEventListener("input",e=>{state.mask=+e.target.value;update()});
+$("selH").addEventListener("input",e=>{const o=state.o[state.sel];if(o){o.h=+e.target.value;update()}});
+$("heat").addEventListener("change",e=>{state.heat=e.target.checked;update()});
+$("lines").addEventListener("change",e=>{state.lines=e.target.checked;update(false)});
+$("play").addEventListener("click",()=>{
+  if(playTimer){clearInterval(playTimer);playTimer=null;syncUI();return}
+  playTimer=setInterval(()=>{state.time=(state.time+5)%1440;update()},120);syncUI();
+});
+
+let drag=null;
+function mpos(e){const r=cv.getBoundingClientRect(),v=mview();return{x:(e.clientX-r.left-v.ox)/v.s,y:MH-(e.clientY-r.top-v.oy)/v.s,s:v.s}}
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+cv.addEventListener("pointerdown",e=>{
+  const p=mpos(e);try{cv.setPointerCapture(e.pointerId)}catch(_){ }
+  hideTip();
+  if(Math.hypot(p.x-state.rx,p.y-state.ry)*p.s<20){drag={k:"r"};return}
+  for(let i=state.o.length-1;i>=0;i--)if(inside(state.o[i],p.x,p.y)){drag={k:"o",i,dx:p.x-state.o[i].x,dy:p.y-state.o[i].y,moved:false};state.sel=i;update(false);return}
+  state.sel=-1;state.rx=clamp(p.x,1,MW-1);state.ry=clamp(p.y,1,MH-1);drag={k:"r"};update(false);
+});
+cv.addEventListener("pointermove",e=>{
+  const p=mpos(e);
+  if(!drag){hover(e,p);return}
+  if(drag.k==="r"){state.rx=clamp(p.x,1,MW-1);state.ry=clamp(p.y,1,MH-1);refresh(false)}
+  else{const o=state.o[drag.i];o.x=clamp(p.x-drag.dx,o.k==="b"?0:o.r,o.k==="b"?MW-o.w:MW-o.r);o.y=clamp(p.y-drag.dy,o.k==="b"?0:o.r,o.k==="b"?MH-o.d:MH-o.r);drag.moved=true;refresh(true)}
+});
+["pointerup","pointercancel"].forEach(n=>cv.addEventListener(n,()=>{drag=null}));
+cv.addEventListener("pointerleave",hideTip);
+cv.addEventListener("keydown",e=>{
+  const st=e.shiftKey?10:2,m={ArrowLeft:[-st,0],ArrowRight:[st,0],ArrowUp:[0,st],ArrowDown:[0,-st]}[e.key];if(!m)return;
+  e.preventDefault();state.rx=clamp(state.rx+m[0],1,MW-1);state.ry=clamp(state.ry+m[1],1,MH-1);refresh(false);
+});
+const tip=$("tip");
+function showTip(e,text){tip.textContent=text;tip.style.display="block";tip.style.left=Math.min(window.innerWidth-250,e.clientX+14)+"px";tip.style.top=(e.clientY+14)+"px"}
+function hideTip(){tip.style.display="none"}
+function hover(e,p){
+  if(!state.heat||!heat||p.x<0||p.x>=MW||p.y<0||p.y>=MH){hideTip();return}
+  const o=state.o.find(o=>o.k==="b"&&inside(o,p.x,p.y));
+  const c=heat[Math.floor(p.y/CELL)*GW+Math.floor(p.x/CELL)];if(!c){hideTip();return}
+  showTip(e,(o?"On this roof: ":"Here: ")+(c.d?"PDOP "+c.d.p.toFixed(1)+" with "+c.n+" satellites":"no fix, "+c.n+" satellite"+(c.n===1?"":"s")));
+}
+sk.addEventListener("pointermove",e=>{
+  const r=sk.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;let best=null,bd=14;
+  skyPts.forEach(q=>{const d=Math.hypot(q.x-x,q.y-y);if(d<bd){bd=d;best=q}});
+  if(!best){hideTip();return}const l=best.l;
+  showTip(e,SYS[l.s.sys].name+" "+l.s.id+": "+l.s.el.toFixed(0)+"° up, bearing "+l.s.az.toFixed(0)+"°, "+(l.used?"used":l.below?"under the mask":"blocked"));
+});
+sk.addEventListener("pointerleave",hideTip);
+
+function resize(){
+  const dpr=window.devicePixelRatio||1,r=stage.getBoundingClientRect(),z=sk.parentElement.getBoundingClientRect();
+  W=Math.max(200,r.width);Hh=Math.max(150,r.height);cv.width=Math.round(W*dpr);cv.height=Math.round(Hh*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);
+  SW=Math.max(160,z.width);sk.width=Math.round(SW*dpr);sk.height=Math.round(SW*dpr);sx.setTransform(dpr,0,0,dpr,0,0);
+  if(rcv){drawMap();drawSky()}
+}
+new MutationObserver(()=>{readColors();drawMap();drawSky()}).observe(document.documentElement,{attributes:true,attributeFilter:["data-theme"]});
+if(window.matchMedia)matchMedia("(prefers-color-scheme: dark)").addEventListener("change",()=>{readColors();drawMap();drawSky()});
+if(window.ResizeObserver){const ro=new ResizeObserver(resize);ro.observe(stage);ro.observe(sk.parentElement)}else addEventListener("resize",resize);
+if(document.fonts&&document.fonts.ready)document.fonts.ready.then(()=>{if(rcv){drawMap();drawSky()}});
+
+function start(saved){
+  if(saved&&typeof saved==="object"){
+    if(SC[saved.sc])state.sc=saved.sc;
+    ["rx","ry","time","mask","sel"].forEach(k=>{if(typeof saved[k]==="number")state[k]=saved[k]});
+    ["G","R","E","heat","lines"].forEach(k=>{if(typeof saved[k]==="boolean")state[k]=saved[k]});
+    if(Array.isArray(saved.o)&&saved.o.every(o=>o&&(o.k==="b"||o.k==="t")&&typeof o.x==="number"&&typeof o.h==="number"))state.o=saved.o;
+  }
+  readColors();resize();update();
+}
+const hot=window.claude&&window.claude.hot;
+if(hot&&hot.snapshot)hot.snapshot(()=>state);
+if(hot&&hot.ready)hot.ready(start);else start(hot&&hot.data||{});
+})();
+</script>
+</body>
+</html>

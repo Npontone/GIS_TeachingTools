@@ -8,6 +8,7 @@ Interactive demonstrations and examples for **GEOM 1004: Maps, Satellites, and t
 |------|-----------------|
 | [Geoid, ellipsoid and datum](geoid-ellipsoid-datum/) | The difference between the geoid, a reference ellipsoid and a datum, and why mixing datums or height systems puts things in the wrong place. |
 | [How GNSS finds your position](gnss-positioning/) | How a receiver turns signal travel times into distances and distances into a position, why it needs an extra satellite to correct its clock, and how satellite geometry affects accuracy. |
+| [GNSS site conditions and DOP](gnss-site-conditions/) | How buildings and trees block satellites, how that changes DOP and expected accuracy, and why the spot you choose to set up a receiver matters. |
 
 ## Using the tools
 
