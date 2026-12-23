@@ -1,6 +1,6 @@
-# GIS teaching tools
+# GEOM 1004 teaching tools
 
-Interactive demonstrations and examples for an introductory GIS course. Each tool is a single self-contained web page: open it in a browser, project it in lecture, or send students the link.
+Interactive demonstrations and examples for **GEOM 1004: Maps, Satellites, and the Geospatial Revolution**. Each tool is a single self-contained web page: open it in a browser, project it in lecture, or send students the link.
 
 ## Tools
 
@@ -20,3 +20,7 @@ Interactive demonstrations and examples for an introductory GIS course. Each too
 1. Create a folder named after the tool, in lowercase with hyphens (for example `map-projections`).
 2. Put the page in that folder as `index.html`, with everything it needs alongside it.
 3. Add a row to the table above and a card to the list in the top-level `index.html`.
+
+## Licence
+
+Released under the [MIT License](LICENSE). You are welcome to use and adapt these tools in your own teaching.
