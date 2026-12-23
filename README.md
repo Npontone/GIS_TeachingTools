@@ -7,6 +7,7 @@ Interactive demonstrations and examples for **GEOM 1004: Maps, Satellites, and t
 | Tool | What it teaches |
 |------|-----------------|
 | [Geoid, ellipsoid and datum](geoid-ellipsoid-datum/) | The difference between the geoid, a reference ellipsoid and a datum, and why mixing datums or height systems puts things in the wrong place. |
+| [How GNSS finds your position](gnss-positioning/) | How a receiver turns signal travel times into distances and distances into a position, why it needs an extra satellite to correct its clock, and how satellite geometry affects accuracy. |
 
 ## Using the tools
 

@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How GNSS finds your position</title>
+<meta name="claude:search" content="An interactive teaching diagram for introductory GIS showing how GNSS and GPS positioning works. It draws the Earth and satellite orbit to scale, with signals travelling from each satellite to a receiver and the range circles they produce. You can drag satellites and the receiver, add a receiver clock error and measurement noise, and watch a zoomed view of the position fix. A seven-part walkthrough covers trilateration, timing, clock correction and satellite geometry.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@600&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: a survey sheet. Walkthrough strip on top, the to-scale view on the left, a zoomed fix and instrument readouts on the right. */
+:root{
+  --bg:#f2f4f3; --panel:#ffffff; --ink:#15212b; --muted:#5a6873; --rule:#d3dadd;
+  --land:#cfc8b3; --water:#bfdbe0;
+  --sig:#1b5bd1; --est:#a81f6c; --good:#1f7a4d; --warn:#b25a00; --hl:#fff3c4;
+  --display:"IBM Plex Sans Condensed","Arial Narrow",Arial,sans-serif;
+  --body:"IBM Plex Sans","Segoe UI",Helvetica,Arial,sans-serif;
+  --mono:"IBM Plex Mono",Consolas,"Courier New",monospace;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    color-scheme:dark;
+    --bg:#0f161b; --panel:#172129; --ink:#e7edf0; --muted:#97a6b0; --rule:#2c3a44;
+    --land:#575341; --water:#1d4650;
+    --sig:#74acff; --est:#ff82c4; --good:#62d39a; --warn:#ffb45e; --hl:#3d3718;
+  }
+}
+:root[data-theme="dark"]{
+  color-scheme:dark;
+  --bg:#0f161b; --panel:#172129; --ink:#e7edf0; --muted:#97a6b0; --rule:#2c3a44;
+  --land:#575341; --water:#1d4650;
+  --sig:#74acff; --est:#ff82c4; --good:#62d39a; --warn:#ffb45e; --hl:#3d3718;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font-family:var(--body);font-size:15px;line-height:1.45}
+.wrap{max-width:1320px;margin:0 auto;padding:18px 20px 28px;display:flex;flex-direction:column;gap:14px}
+header{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 18px}
+h1{font-family:var(--display);font-weight:600;font-size:26px;letter-spacing:.01em;margin:0;text-wrap:balance}
+header p{margin:0;color:var(--muted);max-width:65ch}
+button{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--sig);outline-offset:2px}
+
+.story{background:var(--panel);border:1px solid var(--rule);border-radius:6px;padding:10px 12px;display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px}
+.story .text{flex:1 1 380px;min-width:0}
+.story .kicker{font-family:var(--mono);font-size:12px;color:var(--muted)}
+.story h2{font-family:var(--display);font-size:19px;margin:0;font-weight:600}
+.story p{margin:2px 0 0;max-width:80ch}
+.story .nav{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.btn{background:var(--bg);border:1px solid var(--rule);border-radius:5px;padding:7px 13px;cursor:pointer;font-weight:500}
+.btn:hover:not(:disabled){border-color:var(--ink)}
+.btn:disabled{opacity:.45;cursor:default}
+.btn.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.btn.sm{padding:5px 10px;font-size:13.5px}
+.dots{display:flex;gap:5px}
+.dots span{width:8px;height:8px;border-radius:50%;border:1px solid var(--muted)}
+.dots span.on{background:var(--ink);border-color:var(--ink)}
+
+.main{display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:14px;align-items:start}
+@media (max-width:940px){.main{grid-template-columns:minmax(0,1fr)}}
+.stage{background:var(--panel);border:1px solid var(--rule);border-radius:6px;position:relative;height:min(78vh,820px);min-height:380px}
+canvas{display:block;width:100%;height:100%;border-radius:6px}
+#cv{touch-action:none;cursor:grab}
+#cv:active{cursor:grabbing}
+.hint{position:absolute;left:12px;bottom:9px;font-size:12.5px;color:var(--muted);pointer-events:none}
+
+.side{display:flex;flex-direction:column;gap:14px;min-width:0}
+.card{background:var(--panel);border:1px solid var(--rule);border-radius:6px;padding:12px 14px;display:flex;flex-direction:column;gap:10px}
+.card h3{font-family:var(--display);font-size:15px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;margin:0;color:var(--muted)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.chip{width:38px;height:34px;border:1px solid var(--ink);border-radius:5px;background:transparent;cursor:pointer;font-family:var(--mono);font-weight:500}
+.chip[aria-pressed="true"]{background:var(--sig);border-color:var(--sig);color:var(--panel)}
+.row{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}
+.ctl{display:flex;flex-direction:column;gap:3px}
+.ctl .top{display:flex;justify-content:space-between;gap:10px;font-size:13.5px}
+.ctl .top span{font-family:var(--mono);font-size:12.5px;color:var(--muted);text-align:right}
+input[type=range]{width:100%;accent-color:var(--ink)}
+label.chk{display:flex;align-items:flex-start;gap:7px;cursor:pointer}
+label.chk input{margin-top:4px}
+.small{font-size:12.5px;color:var(--muted);margin:0}
+.zoom{height:250px;border:1px solid var(--rule);border-radius:5px;background:var(--bg)}
+.pill{display:inline-block;border-radius:99px;padding:2px 10px;font-size:13px;font-weight:500;border:1.5px solid currentColor}
+.pill.ok{color:var(--good)} .pill.no{color:var(--warn)}
+dl{display:grid;grid-template-columns:1fr auto;gap:4px 12px;margin:0}
+dt{color:var(--ink)} dd{margin:0;font-family:var(--mono);font-size:13px;text-align:right;font-variant-numeric:tabular-nums}
+table{border-collapse:collapse;width:100%}
+th,td{text-align:right;padding:5px 6px;border-bottom:1px solid var(--rule)}
+th:first-child,td:first-child{text-align:left;padding-left:0}
+thead th{font-weight:500;font-size:12.5px;color:var(--muted)}
+td{font-family:var(--mono);font-size:12.5px;font-variant-numeric:tabular-nums;white-space:nowrap}
+tr.off td{color:var(--muted)}
+footer{color:var(--muted);font-size:13px;max-width:100ch}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>How GNSS finds your position</h1>
+    <p>Satellites tell you how far away they are. Enough distances pin down where you stand.</p>
+  </header>
+
+  <section class="story" aria-label="Walkthrough">
+    <div class="text" aria-live="polite">
+      <div class="kicker" id="kicker"></div>
+      <h2 id="stepTitle"></h2>
+      <p id="stepText"></p>
+    </div>
+    <div class="nav">
+      <div class="dots" id="dots" aria-hidden="true"></div>
+      <button class="btn" id="back" type="button">Back</button>
+      <button class="btn primary" id="next" type="button">Next</button>
+      <button class="btn" id="play" type="button">Play</button>
+      <button class="btn" id="showAll" type="button">Show everything</button>
+    </div>
+  </section>
+
+  <div class="main">
+    <div class="stage" id="stage">
+      <canvas id="cv" tabindex="0" role="img" aria-label="The Earth and the GPS orbit drawn to scale, with satellites, a receiver on the ground and the range circles between them. Use the left and right arrow keys to move the receiver."></canvas>
+      <div class="hint">Drag a satellite along its orbit, or drag the receiver along the ground.</div>
+    </div>
+
+    <aside class="side">
+      <div class="card">
+        <h3>Satellites</h3>
+        <div class="row">
+          <div class="chips" id="chips" role="group" aria-label="Satellites switched on"></div>
+          <button class="btn sm" id="pSpread" type="button">Spread out</button>
+          <button class="btn sm" id="pBunch" type="button">Bunch together</button>
+        </div>
+        <h3>Receiver</h3>
+        <div class="ctl">
+          <div class="top"><label for="clock">Receiver clock error</label><span id="clockVal"></span></div>
+          <input type="range" id="clock" min="-1000" max="1000" step="10">
+        </div>
+        <label class="chk"><input type="checkbox" id="solve"><span>Use one extra satellite to correct the clock</span></label>
+        <div class="ctl">
+          <div class="top"><label for="noise">Measurement noise</label><span id="noiseVal"></span></div>
+          <input type="range" id="noise" min="0" max="20" step="0.5">
+        </div>
+        <h3>Show</h3>
+        <div class="row">
+          <label class="chk"><input type="checkbox" id="circles"><span>Range circles</span></label>
+          <label class="chk"><input type="checkbox" id="pulses"><span>Signals travelling</span></label>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Zoomed in on the receiver</h3>
+        <div class="zoom"><canvas id="zm" role="img" aria-label="Close-up of the receiver showing each satellite's line of position, the true position and the computed position."></canvas></div>
+        <p class="small" id="zoomNote"></p>
+        <div><span class="pill" id="fix"></span></div>
+        <dl>
+          <dt>Satellites used</dt><dd id="rUsed"></dd>
+          <dt>Offset caused by the clock</dt><dd id="rBias"></dd>
+          <dt>Scatter caused by noise</dt><dd id="rNoise"></dd>
+          <dt>Geometry factor (DOP)</dt><dd id="rDop"></dd>
+        </dl>
+      </div>
+
+      <div class="card">
+        <h3>What each satellite tells you</h3>
+        <table>
+          <thead><tr><th>Satellite</th><th>Distance</th><th>Travel time</th><th>Elevation</th></tr></thead>
+          <tbody id="tbody"></tbody>
+        </table>
+      </div>
+    </aside>
+  </div>
+
+  <footer>
+    The Earth (radius 6,371 km) and the GPS orbit (20,200 km above the ground) are drawn to scale, and distances and travel times are real. The view is a flat slice, so a fix here needs two satellites, or three once the receiver also has to work out its clock error. In three dimensions it takes one more: four. The signals are slowed down about 35 million times. Real receivers also correct for the atmosphere, satellite clock and orbit errors, and reflected signals, which this page folds into a single noise setting.
+  </footer>
+</div>
+
+<script>
+(function(){
+"use strict";
+const RE=6371, RO=26571, C=299792.458;           // km, km, km/s
+const RAD=Math.PI/180, TAU=2*Math.PI, NAMES=["A","B","C","D","E"];
+const SPREAD=[-55,-18,22,58,84], BUNCH=[6,15,24,33,42];
+const MASK=5;                                     // elevation mask, degrees
+const VSPEED=26000/3, CYCLE=4.2;                  // animation: km per second, seconds per loop
+
+const DEF={sats:SPREAD.map((a,i)=>({a:a,on:i<4})),rcv:0,clock:300,solve:true,noise:5,circles:true,pulses:true,step:-1};
+let state=JSON.parse(JSON.stringify(DEF));
+const on=(...ix)=>NAMES.map((_,i)=>ix.indexOf(i)>=0);
+const STEPS=[
+ {t:"One satellite, one distance",x:"Suppose you know you are 20,400 km from satellite A. That does not tell you where you are. It tells you that you are somewhere on a circle around it.",
+  s:{on:on(0),ang:SPREAD,clock:0,solve:false,noise:0,circles:true,pulses:false}},
+ {t:"Two satellites",x:"A second distance gives a second circle. You must be where they cross. They cross twice, but one crossing is out in space, so the one on the ground is you.",
+  s:{on:on(0,3),ang:SPREAD,clock:0,solve:false,noise:0,circles:true,pulses:false}},
+ {t:"Distance comes from time",x:"Every satellite broadcasts the exact time. The signal travels at the speed of light and arrives about 70 thousandths of a second later. Distance is the speed of light multiplied by the travel time.",
+  s:{on:on(0,3),ang:SPREAD,clock:0,solve:false,noise:0,circles:false,pulses:true}},
+ {t:"The clock problem",x:"Satellites carry atomic clocks. Your phone does not. If its clock is wrong by 300 billionths of a second, every distance is wrong by 90 m. Look at the zoomed view: the lines no longer cross where you are standing.",
+  s:{on:on(0,3),ang:SPREAD,clock:300,solve:false,noise:0,circles:true,pulses:false}},
+ {t:"One more satellite fixes the clock",x:"The clock error adds the same amount to every distance. With one extra satellite the receiver can work out that amount and remove it. This is why a real receiver needs four satellites, not three.",
+  s:{on:on(0,2,3),ang:SPREAD,clock:300,solve:true,noise:0,circles:true,pulses:false}},
+ {t:"No measurement is perfect",x:"The atmosphere, reflections off buildings and small satellite errors all blur each distance by a few metres. Each line of position becomes a band, and the fix becomes a cloud of possible answers.",
+  s:{on:on(0,1,2,3),ang:SPREAD,clock:300,solve:true,noise:5,circles:true,pulses:false}},
+ {t:"Geometry matters",x:"Now the same satellites are bunched in one part of the sky. The bands cross at shallow angles, so the same few metres of noise smear the fix out much further. Receivers report this as dilution of precision (DOP).",
+  s:{on:on(0,1,2,3),ang:BUNCH,clock:300,solve:true,noise:5,circles:true,pulses:false}}
+];
+
+// fixed random numbers so the cloud does not flicker
+const NZ=260,Z=[];(function(){let s=12345;const r=()=>{s=(s*1664525+1013904223)>>>0;return(s+0.5)/4294967296};
+  for(let k=0;k<NZ;k++){const row=[];for(let i=0;i<5;i++)row.push(Math.sqrt(-2*Math.log(r()))*Math.cos(TAU*r()));Z.push(row)}})();
+
+const $=id=>document.getElementById(id);
+const cv=$("cv"),ctx=cv.getContext("2d"),zm=$("zm"),zx=zm.getContext("2d"),stage=$("stage");
+let W=600,Hh=600,ZW=300,ZH=250,col={},raf=null,playTimer=null,model=null;
+const reduce=window.matchMedia&&matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+// ---------- Model ----------
+const pos=(R,deg)=>[R*Math.sin(deg*RAD),R*Math.cos(deg*RAD)];
+function solveLin(A,b){ // Gaussian elimination, returns null if singular
+  const n=b.length,M=A.map((r,i)=>r.concat([b[i]]));
+  for(let c=0;c<n;c++){let p=c;for(let r=c+1;r<n;r++)if(Math.abs(M[r][c])>Math.abs(M[p][c]))p=r;
+    if(Math.abs(M[p][c])<1e-9)return null;[M[c],M[p]]=[M[p],M[c]];
+    for(let r=0;r<n;r++)if(r!==c){const f=M[r][c]/M[c][c];for(let k=c;k<=n;k++)M[r][k]-=f*M[c][k]}}
+  return M.map((r,i)=>r[n]/r[i]);
+}
+function compute(){
+  const P=pos(RE,state.rcv),up=[Math.sin(state.rcv*RAD),Math.cos(state.rcv*RAD)];
+  const sats=state.sats.map((s,i)=>{
+    const S=pos(RO,s.a),dx=S[0]-P[0],dy=S[1]-P[1],r=Math.hypot(dx,dy),u=[dx/r,dy/r];
+    const el=Math.asin(u[0]*up[0]+u[1]*up[1])/RAD;
+    return{i,S,r,u,el,on:s.on,vis:el>=MASK,used:s.on&&el>=MASK,t:r/C*1000};
+  });
+  const used=sats.filter(s=>s.used),nu=state.solve?3:2,need=nu;
+  const beta=state.clock*1e-9*C*1000;                // metres added to every distance
+  let M=null,dop=null,bias=[0,0],fix=false;
+  if(used.length>=need){
+    const G=used.map(s=>state.solve?[-s.u[0],-s.u[1],1]:[-s.u[0],-s.u[1]]);
+    const GtG=[];for(let a=0;a<nu;a++){GtG.push([]);for(let b=0;b<nu;b++)GtG[a].push(G.reduce((t,g)=>t+g[a]*g[b],0))}
+    // M = (GtG)^-1 Gt, built one measurement at a time
+    const cols=used.map((_,j)=>solveLin(GtG.map(r=>r.slice()),G[j].slice()));
+    if(cols.every(c=>c)){
+      M=cols;fix=true;
+      const q=cols.reduce((t,c)=>t+c[0]*c[0]+c[1]*c[1],0);dop=Math.sqrt(q);
+      bias=[cols.reduce((t,c)=>t+c[0]*beta,0),cols.reduce((t,c)=>t+c[1]*beta,0)];
+      if(dop>500){fix=false}
+    }
+  }
+  model={P,up,sats,used,need,beta,M,dop,bias,fix,biasMag:Math.hypot(bias[0],bias[1]),resid:state.solve&&fix?0:beta};
+}
+
+// ---------- Main view ----------
+function readColors(){
+  const cs=getComputedStyle(document.documentElement);
+  ["bg","panel","ink","muted","rule","land","water","sig","est"].forEach(k=>col[k]=cs.getPropertyValue("--"+k).trim());
+}
+function view(){const s=Math.min(W/58000,Hh/38500);return{s,cx:W/2,cy:(Hh-38500*s)/2+31000*s}}
+function drawMain(now){
+  const v=view(),X=p=>v.cx+p[0]*v.s,Y=p=>v.cy-p[1]*v.s,m=model;
+  const font=(px,w)=>{ctx.font=(w||400)+" "+px+"px 'IBM Plex Sans','Segoe UI',Arial,sans-serif"};
+  ctx.clearRect(0,0,W,Hh);ctx.lineCap="round";ctx.lineJoin="round";
+  // orbit
+  ctx.setLineDash([3,7]);ctx.strokeStyle=col.muted;ctx.lineWidth=1;ctx.beginPath();ctx.arc(v.cx,v.cy,RO*v.s,0,TAU);ctx.stroke();ctx.setLineDash([]);
+  // Earth
+  ctx.beginPath();ctx.arc(v.cx,v.cy,RE*v.s,0,TAU);ctx.fillStyle=col.water;ctx.fill();ctx.strokeStyle=col.ink;ctx.globalAlpha=.5;ctx.stroke();ctx.globalAlpha=1;
+  font(12.5,500);ctx.fillStyle=col.ink;ctx.textAlign="center";ctx.textBaseline="middle";ctx.fillText("Earth",v.cx,v.cy+RE*v.s*0.35);
+  font(12);ctx.fillStyle=col.muted;ctx.textAlign="left";
+  const lp=pos(RO,-97);ctx.fillText("GPS orbit, 20,200 km up",Math.max(8,X(lp)-4),Math.min(Hh-40,Y(lp)+18));
+  // horizon at the receiver
+  const P=m.P,t=[m.up[1],-m.up[0]];
+  ctx.strokeStyle=col.muted;ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(X([P[0]-t[0]*9000,P[1]-t[1]*9000]),Y([P[0]-t[0]*9000,P[1]-t[1]*9000]));ctx.lineTo(X([P[0]+t[0]*9000,P[1]+t[1]*9000]),Y([P[0]+t[0]*9000,P[1]+t[1]*9000]));ctx.stroke();
+  font(11.5);ctx.fillStyle=col.muted;ctx.textAlign="center";ctx.textBaseline="bottom";
+  ctx.fillText("horizon",X([P[0]+t[0]*7400,P[1]+t[1]*7400]),Y([P[0]+t[0]*7400,P[1]+t[1]*7400])-3);
+
+  // range circles and rays
+  m.used.forEach(s=>{
+    if(state.circles){ctx.beginPath();ctx.arc(X(s.S),Y(s.S),s.r*v.s,0,TAU);ctx.strokeStyle=col.sig;ctx.globalAlpha=.75;ctx.lineWidth=1.6;ctx.stroke();ctx.globalAlpha=1}
+    ctx.setLineDash([2,5]);ctx.beginPath();ctx.moveTo(X(s.S),Y(s.S));ctx.lineTo(X(P),Y(P));ctx.strokeStyle=col.sig;ctx.globalAlpha=.6;ctx.lineWidth=1;ctx.stroke();ctx.setLineDash([]);ctx.globalAlpha=1;
+  });
+  // signals
+  if(state.pulses&&m.used.length){
+    const T=reduce?1.6:((now||0)/1000)%CYCLE,d=VSPEED*T;
+    m.used.forEach(s=>{
+      if(d<s.r){ctx.beginPath();ctx.arc(X(s.S),Y(s.S),Math.max(0.5,d*v.s),0,TAU);ctx.strokeStyle=col.sig;ctx.lineWidth=2.5;ctx.globalAlpha=.9;ctx.stroke();ctx.globalAlpha=1}
+      else{const a=(d-s.r)/(VSPEED*0.6);if(a<1){ctx.beginPath();ctx.arc(X(P),Y(P),8+a*22,0,TAU);ctx.strokeStyle=col.sig;ctx.lineWidth=2.5;ctx.globalAlpha=1-a;ctx.stroke();ctx.globalAlpha=1}}
+    });
+    const ms=Math.min(d,Math.max.apply(null,m.used.map(s=>s.r)))/C*1000;
+    ctx.fillStyle=col.panel;ctx.globalAlpha=.88;ctx.fillRect(6,5,236,42);ctx.globalAlpha=1;
+    font(13,500);ctx.fillStyle=col.ink;ctx.textAlign="left";ctx.textBaseline="top";
+    ctx.fillText("Time since broadcast: "+ms.toFixed(0)+" ms",12,10);
+    font(12);ctx.fillStyle=col.muted;ctx.fillText("slowed down about 35 million times",12,28);
+  }
+  // second crossing when exactly two circles
+  if(state.circles&&m.used.length===2){
+    const a=m.used[0].S,b=m.used[1].S,dx=b[0]-a[0],dy=b[1]-a[1],L=dx*dx+dy*dy,k=((P[0]-a[0])*dx+(P[1]-a[1])*dy)/L;
+    const f=[a[0]+k*dx,a[1]+k*dy],q=[2*f[0]-P[0],2*f[1]-P[1]],qx=X(q),qy=Y(q);
+    if(qx>20&&qx<W-20&&qy>40&&qy<Hh-30){
+      ctx.beginPath();ctx.arc(qx,qy,6,0,TAU);ctx.fillStyle=col.panel;ctx.fill();ctx.strokeStyle=col.est;ctx.lineWidth=2.5;ctx.stroke();
+      font(12.5,500);ctx.fillStyle=col.est;ctx.textAlign="center";ctx.textBaseline="bottom";ctx.fillText("second crossing, out in space",qx,qy-11);
+    }
+  }
+  // satellites
+  m.sats.forEach(s=>{
+    const x=X(s.S),y=Y(s.S),ang=-state.sats[s.i].a*RAD;
+    ctx.save();ctx.translate(x,y);ctx.rotate(-ang);
+    ctx.globalAlpha=s.on?1:.45;
+    ctx.strokeStyle=s.used?col.sig:col.muted;ctx.fillStyle=s.used?col.sig:col.panel;ctx.lineWidth=2;
+    ctx.beginPath();ctx.moveTo(-17,0);ctx.lineTo(17,0);ctx.stroke();
+    ctx.fillRect(-17,-4,9,8);ctx.strokeRect(-17,-4,9,8);ctx.fillRect(8,-4,9,8);ctx.strokeRect(8,-4,9,8);
+    ctx.beginPath();ctx.rect(-6,-6,12,12);ctx.fill();ctx.stroke();
+    ctx.restore();
+    let lab=pos(RO+2100,state.sats[s.i].a);if(X(lab)>W-60||X(lab)<60||Y(lab)<14)lab=pos(RO-3000,state.sats[s.i].a);
+    font(13,600);ctx.fillStyle=s.used?col.ink:col.muted;ctx.textAlign="center";ctx.textBaseline="middle";
+    ctx.fillText(NAMES[s.i]+(s.on&&!s.vis?" (below horizon)":!s.on?" (off)":""),X(lab),Y(lab));
+    ctx.globalAlpha=1;
+  });
+  // receiver
+  ctx.beginPath();ctx.arc(X(P),Y(P),7,0,TAU);ctx.fillStyle=col.ink;ctx.fill();ctx.strokeStyle=col.panel;ctx.lineWidth=2.5;ctx.stroke();
+  font(12.5,500);ctx.fillStyle=col.ink;ctx.textAlign="center";ctx.textBaseline="top";
+  const below=[P[0]-m.up[0]*1500,P[1]-m.up[1]*1500];ctx.fillText("receiver",X(below),Y(below)-4);
+}
+
+// ---------- Zoomed view ----------
+function drawZoom(){
+  const m=model,cx=ZW/2,cy=ZH/2,sig=state.noise;
+  let need=Math.max(12,3.2*sig,Math.abs(m.resid)*1.25);
+  if(m.fix)need=Math.max(need,m.biasMag*1.3,3*sig*m.dop);
+  const NICE=[20,50,100,200,500,1000,2000,5000];let half=NICE[NICE.length-1];for(const n of NICE)if(n>=need){half=n;break}
+  const s=Math.min(ZW,ZH)/2/half,X=q=>cx+q[0]*s,Y=q=>cy-q[1]*s,far=half*4;
+  const font=(px,w)=>{zx.font=(w||400)+" "+px+"px 'IBM Plex Sans','Segoe UI',Arial,sans-serif"};
+  zx.clearRect(0,0,ZW,ZH);zx.lineCap="round";
+  // ground
+  const up=m.up,t=[up[1],-up[0]];
+  zx.beginPath();zx.moveTo(X([-t[0]*far,-t[1]*far]),Y([-t[0]*far,-t[1]*far]));zx.lineTo(X([t[0]*far,t[1]*far]),Y([t[0]*far,t[1]*far]));
+  zx.lineTo(X([t[0]*far-up[0]*far,t[1]*far-up[1]*far]),Y([t[0]*far-up[0]*far,t[1]*far-up[1]*far]));zx.lineTo(X([-t[0]*far-up[0]*far,-t[1]*far-up[1]*far]),Y([-t[0]*far-up[0]*far,-t[1]*far-up[1]*far]));
+  zx.closePath();zx.fillStyle=col.land;zx.globalAlpha=.45;zx.fill();zx.globalAlpha=1;
+  // lines of position
+  m.used.forEach(sv=>{
+    const u=sv.u,p=[-u[1],u[0]],q0=[-m.resid*u[0],-m.resid*u[1]];
+    const seg=(off)=>{const c=[q0[0]+u[0]*off,q0[1]+u[1]*off];return[[c[0]-p[0]*far,c[1]-p[1]*far],[c[0]+p[0]*far,c[1]+p[1]*far]]};
+    if(sig>0){const a=seg(-sig),b=seg(sig);zx.beginPath();zx.moveTo(X(a[0]),Y(a[0]));zx.lineTo(X(a[1]),Y(a[1]));zx.lineTo(X(b[1]),Y(b[1]));zx.lineTo(X(b[0]),Y(b[0]));zx.closePath();zx.fillStyle=col.sig;zx.globalAlpha=.16;zx.fill();zx.globalAlpha=1}
+    const l=seg(0);zx.beginPath();zx.moveTo(X(l[0]),Y(l[0]));zx.lineTo(X(l[1]),Y(l[1]));zx.strokeStyle=col.sig;zx.lineWidth=1.8;zx.stroke();
+    // label toward the satellite, near the frame edge
+    const k=Math.min((ZW/2-16)/Math.abs(u[0]*s||1e-9),(ZH/2-14)/Math.abs(u[1]*s||1e-9));
+    font(12,600);zx.fillStyle=col.sig;zx.textAlign="center";zx.textBaseline="middle";zx.fillText("to "+NAMES[sv.i],cx+u[0]*s*k,cy-u[1]*s*k);
+  });
+  // cloud of fixes
+  if(m.fix){
+    if(sig>0){zx.fillStyle=col.est;zx.globalAlpha=.5;
+      for(let k=0;k<NZ;k++){let x=m.bias[0],y=m.bias[1];m.M.forEach((c,j)=>{const e=sig*Z[k][m.used[j].i];x+=c[0]*e;y+=c[1]*e});
+        zx.beginPath();zx.arc(X([x,y]),Y([x,y]),1.7,0,TAU);zx.fill()}
+      zx.globalAlpha=1}
+    zx.beginPath();zx.arc(X(m.bias),Y(m.bias),6.5,0,TAU);zx.strokeStyle=col.est;zx.lineWidth=2.5;zx.fillStyle=col.panel;zx.globalAlpha=1;zx.stroke();
+  }
+  // truth
+  zx.beginPath();zx.arc(cx,cy,4.5,0,TAU);zx.fillStyle=col.ink;zx.fill();zx.strokeStyle=col.panel;zx.lineWidth=1.5;zx.stroke();
+  // scale bar
+  const bar=half/2;zx.strokeStyle=col.ink;zx.lineWidth=2;zx.beginPath();zx.moveTo(10,ZH-12);zx.lineTo(10+bar*s,ZH-12);zx.moveTo(10,ZH-16);zx.lineTo(10,ZH-8);zx.moveTo(10+bar*s,ZH-16);zx.lineTo(10+bar*s,ZH-8);zx.stroke();
+  font(12,500);zx.fillStyle=col.ink;zx.textAlign="left";zx.textBaseline="bottom";zx.fillText(bar+" m",10,ZH-19);
+  font(11.5);zx.fillStyle=col.muted;zx.textAlign="right";zx.fillText("ground",ZW-8,ZH-6);
+}
+
+// ---------- Readouts and UI ----------
+const fm=v=>v>=100?Math.round(v).toLocaleString()+" m":v.toFixed(1)+" m";
+function syncUI(){
+  compute();const m=model;
+  $("chips").innerHTML=NAMES.map((n,i)=>'<button class="chip" type="button" data-i="'+i+'" aria-pressed="'+state.sats[i].on+'" aria-label="Satellite '+n+'">'+n+"</button>").join("");
+  $("clock").value=state.clock;$("noise").value=state.noise;$("solve").checked=state.solve;$("circles").checked=state.circles;$("pulses").checked=state.pulses;
+  const b=Math.abs(m.beta);
+  $("clockVal").textContent=state.clock===0?"0 ns, exact":(state.clock>0?"+":"−")+Math.abs(state.clock)+" ns = "+b.toFixed(0)+" m too "+(state.clock>0?"long":"short");
+  $("noiseVal").textContent=state.noise===0?"none":"±"+state.noise.toFixed(1)+" m per distance";
+  const fix=$("fix");
+  if(m.fix){fix.className="pill ok";fix.textContent="Position fixed"}
+  else{fix.className="pill no";fix.textContent=m.used.length<m.need?"No fix: needs "+m.need+" satellites, has "+m.used.length:"No fix: satellites are lined up"}
+  $("rUsed").textContent=m.used.length+" (needs "+m.need+")";
+  $("rBias").textContent=m.fix?(state.solve?"0 m, corrected":fm(m.biasMag)):"—";
+  $("rNoise").textContent=m.fix?"±"+fm(state.noise*m.dop):"—";
+  $("rDop").textContent=m.fix?m.dop.toFixed(1)+(m.dop<2.5?", good":m.dop<6?", fair":", poor"):"—";
+  $("zoomNote").textContent=m.used.length===0?"No satellites in use.":
+    "Black dot: where you really are. Each blue line is one satellite's circle, seen so close up it looks straight."+(m.fix?" Open circle: where the receiver thinks you are.":"");
+  $("tbody").innerHTML=m.sats.map(s=>'<tr class="'+(s.used?"":"off")+'"><td>'+NAMES[s.i]+(!s.on?" off":!s.vis?" hidden":"")+"</td><td>"+Math.round(s.r).toLocaleString()+" km</td><td>"+s.t.toFixed(2)+" ms</td><td>"+(s.el>=0?"":"−")+Math.abs(s.el).toFixed(0)+"°</td></tr>").join("");
+  const i=state.step;
+  $("kicker").textContent=i<0?"Walkthrough":"Step "+(i+1)+" of "+STEPS.length;
+  $("stepTitle").textContent=i<0?"Everything at once":STEPS[i].t;
+  $("stepText").textContent=i<0?"Four satellites, a slightly wrong receiver clock and a little noise. Explore freely, or press Next to build the idea up one step at a time.":STEPS[i].x;
+  $("back").disabled=i<0;$("next").disabled=i>=STEPS.length-1;
+  $("play").textContent=playTimer?"Pause":"Play";
+  $("dots").innerHTML=STEPS.map((_,j)=>'<span class="'+(j<=i?"on":"")+'"></span>').join("");
+  redraw();
+}
+function redraw(){drawZoom();if(state.pulses&&!reduce){if(!raf)raf=requestAnimationFrame(loop)}else{drawMain(0)}}
+function loop(now){raf=null;drawMain(now);if(state.pulses&&!reduce&&!document.hidden)raf=requestAnimationFrame(loop)}
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)redraw()});
+
+function goStep(i){
+  state.step=i;
+  if(i<0){const d=JSON.parse(JSON.stringify(DEF));d.rcv=state.rcv;state=d}
+  else{const s=STEPS[i].s;state.sats=s.ang.map((a,k)=>({a:a,on:s.on[k]}));state.rcv=0;
+    ["clock","solve","noise","circles","pulses"].forEach(k=>state[k]=s[k])}
+  syncUI();
+}
+function stopPlay(){if(playTimer){clearInterval(playTimer);playTimer=null}}
+
+$("chips").addEventListener("click",e=>{const b=e.target.closest(".chip");if(!b)return;const i=+b.dataset.i;state.sats[i].on=!state.sats[i].on;syncUI();const nb=$("chips").querySelector('[data-i="'+i+'"]');if(nb)nb.focus()});
+$("pSpread").addEventListener("click",()=>{state.sats.forEach((s,i)=>s.a=SPREAD[i]+state.rcv);syncUI()});
+$("pBunch").addEventListener("click",()=>{state.sats.forEach((s,i)=>s.a=BUNCH[i]+state.rcv);syncUI()});
+$("clock").addEventListener("input",e=>{state.clock=+e.target.value;syncUI()});
+$("noise").addEventListener("input",e=>{state.noise=+e.target.value;syncUI()});
+["solve","circles","pulses"].forEach(k=>$(k).addEventListener("change",e=>{state[k]=e.target.checked;syncUI()}));
+$("back").addEventListener("click",()=>{stopPlay();goStep(state.step-1)});
+$("next").addEventListener("click",()=>{stopPlay();goStep(Math.min(STEPS.length-1,state.step+1))});
+$("showAll").addEventListener("click",()=>{stopPlay();goStep(-1)});
+$("play").addEventListener("click",()=>{
+  if(playTimer){stopPlay();syncUI();return}
+  goStep(state.step>=STEPS.length-1||state.step<0?0:state.step+1);
+  playTimer=setInterval(()=>{if(state.step>=STEPS.length-1){stopPlay();syncUI()}else goStep(state.step+1)},8000);
+  syncUI();
+});
+
+// dragging
+let drag=null;
+function angAt(e){const r=cv.getBoundingClientRect(),v=view();return Math.atan2(e.clientX-r.left-v.cx,-(e.clientY-r.top-v.cy))/RAD}
+cv.addEventListener("pointerdown",e=>{
+  const r=cv.getBoundingClientRect(),v=view(),mx=e.clientX-r.left,my=e.clientY-r.top;
+  let best=null,bd=34;
+  const test=(p,id)=>{const d=Math.hypot(v.cx+p[0]*v.s-mx,v.cy-p[1]*v.s-my);if(d<bd){bd=d;best=id}};
+  test(model.P,"r");model.sats.forEach(s=>test(s.S,s.i));
+  if(best===null)return;drag=best;try{cv.setPointerCapture(e.pointerId)}catch(_){ }
+});
+cv.addEventListener("pointermove",e=>{
+  if(drag===null)return;const a=angAt(e);
+  if(drag==="r")state.rcv=Math.max(-60,Math.min(60,a));else state.sats[drag].a=Math.max(-150,Math.min(150,a));
+  syncTable();
+});
+["pointerup","pointercancel"].forEach(n=>cv.addEventListener(n,()=>{if(drag!==null){drag=null;syncUI()}}));
+// lighter update while dragging: keeps focus and avoids rebuilding the chips
+function syncTable(){const keep=$("chips").innerHTML;syncUI();void keep}
+cv.addEventListener("keydown",e=>{
+  const st=e.shiftKey?5:1;
+  if(e.key==="ArrowLeft")state.rcv=Math.max(-60,state.rcv-st);else if(e.key==="ArrowRight")state.rcv=Math.min(60,state.rcv+st);else return;
+  e.preventDefault();syncUI();
+});
+
+function resize(){
+  const dpr=window.devicePixelRatio||1,r=stage.getBoundingClientRect(),z=zm.parentElement.getBoundingClientRect();
+  W=Math.max(200,r.width);Hh=Math.max(200,r.height);cv.width=Math.round(W*dpr);cv.height=Math.round(Hh*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);
+  ZW=Math.max(120,z.width-2);ZH=Math.max(120,z.height-2);zm.width=Math.round(ZW*dpr);zm.height=Math.round(ZH*dpr);zx.setTransform(dpr,0,0,dpr,0,0);
+  if(model){drawZoom();drawMain(performance.now())}
+}
+new MutationObserver(()=>{readColors();redraw()}).observe(document.documentElement,{attributes:true,attributeFilter:["data-theme"]});
+if(window.matchMedia)matchMedia("(prefers-color-scheme: dark)").addEventListener("change",()=>{readColors();redraw()});
+if(window.ResizeObserver){const ro=new ResizeObserver(resize);ro.observe(stage);ro.observe(zm.parentElement)}else addEventListener("resize",resize);
+if(document.fonts&&document.fonts.ready)document.fonts.ready.then(()=>{if(model)redraw()});
+
+function start(saved){
+  if(saved&&typeof saved==="object"){
+    ["rcv","clock","noise","step"].forEach(k=>{if(typeof saved[k]==="number")state[k]=saved[k]});
+    ["solve","circles","pulses"].forEach(k=>{if(typeof saved[k]==="boolean")state[k]=saved[k]});
+    if(Array.isArray(saved.sats)&&saved.sats.length===5)state.sats=saved.sats.map((s,i)=>({a:typeof s.a==="number"?s.a:SPREAD[i],on:!!s.on}));
+  }
+  if(!(state.step>=-1&&state.step<STEPS.length))state.step=-1;
+  readColors();compute();resize();syncUI();
+}
+const hot=window.claude&&window.claude.hot;
+if(hot&&hot.snapshot)hot.snapshot(()=>state);
+if(hot&&hot.ready)hot.ready(start);else start(hot&&hot.data||{});
+})();
+</script>
+</body>
+</html>
