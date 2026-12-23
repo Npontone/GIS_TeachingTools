@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GIS teaching tools</title>
+<style>
+:root{--bg:#f2f4f3;--panel:#ffffff;--ink:#15212b;--muted:#5a6873;--rule:#d3dadd;--accent:#1b5bd1}
+@media (prefers-color-scheme: dark){:root{color-scheme:dark;--bg:#0f161b;--panel:#172129;--ink:#e7edf0;--muted:#97a6b0;--rule:#2c3a44;--accent:#74acff}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:"Segoe UI",Helvetica,Arial,sans-serif;font-size:16px;line-height:1.5}
+main{max-width:860px;margin:0 auto;padding:40px 20px 60px}
+h1{font-size:30px;margin:0 0 6px}
+.lede{color:var(--muted);max-width:60ch;margin:0 0 28px}
+ul{list-style:none;padding:0;margin:0;display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(260px,1fr))}
+a.card{display:block;height:100%;background:var(--panel);border:1px solid var(--rule);border-radius:6px;padding:16px 18px;color:inherit;text-decoration:none}
+a.card:hover,a.card:focus-visible{border-color:var(--accent);outline:none}
+.card h2{font-size:18px;margin:0 0 6px;color:var(--accent)}
+.card p{margin:0;color:var(--muted);font-size:14.5px}
+.topic{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin-bottom:4px}
+</style>
+</head>
+<body>
+<main>
+  <h1>GIS teaching tools</h1>
+  <p class="lede">Interactive demonstrations for an introductory GIS course. Each one runs in the browser with nothing to install.</p>
+  <ul>
+    <!-- Add one <li> per tool. -->
+    <li><a class="card" href="geoid-ellipsoid-datum/">
+      <div class="topic">Geodesy</div>
+      <h2>Geoid, ellipsoid and datum</h2>
+      <p>A slice through the Earth with the three surfaces as separate layers. Switch datums, drag a point and see its coordinates and heights change.</p>
+    </a></li>
+  </ul>
+</main>
+</body>
+</html>

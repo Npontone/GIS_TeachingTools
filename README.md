@@ -1,0 +1,22 @@
+# GIS teaching tools
+
+Interactive demonstrations and examples for an introductory GIS course. Each tool is a single self-contained web page: open it in a browser, project it in lecture, or send students the link.
+
+## Tools
+
+| Tool | What it teaches |
+|------|-----------------|
+| [Geoid, ellipsoid and datum](geoid-ellipsoid-datum/) | The difference between the geoid, a reference ellipsoid and a datum, and why mixing datums or height systems puts things in the wrong place. |
+
+## Using the tools
+
+**Online:** once GitHub Pages is turned on for this repository, every tool is available at
+`https://npontone.github.io/GIS_TeachingTools/`.
+
+**Offline:** download or clone the repository and open the tool's `index.html` in any modern browser. No installation or server is needed.
+
+## Adding a tool
+
+1. Create a folder named after the tool, in lowercase with hyphens (for example `map-projections`).
+2. Put the page in that folder as `index.html`, with everything it needs alongside it.
+3. Add a row to the table above and a card to the list in the top-level `index.html`.

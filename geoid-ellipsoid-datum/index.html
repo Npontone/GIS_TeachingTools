@@ -1,0 +1,513 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Geoid, ellipsoid and datum</title>
+<meta name="claude:search" content="An interactive teaching diagram for introductory GIS and geodesy. It shows a cross-section of the Earth with the ground, the geoid and a reference ellipsoid as separate layers, and lets you switch between a local datum and a global datum to see the ellipsoid move. Drag a point to compare its latitude and heights under each datum, change the exaggeration, or step through a seven-part walkthrough.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@600&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: a survey sheet. Walkthrough strip on top, the cross-section on the left, instrument readouts on the right. */
+:root{
+  --bg:#f2f4f3; --panel:#ffffff; --ink:#15212b; --muted:#5a6873; --rule:#d3dadd;
+  --land:#cfc8b3; --water:#bfdbe0;
+  --geoid:#c8451b; --ell:#1b5bd1; --mix:#a81f6c; --hl:#fff3c4;
+  --display:"IBM Plex Sans Condensed","Arial Narrow",Arial,sans-serif;
+  --body:"IBM Plex Sans","Segoe UI",Helvetica,Arial,sans-serif;
+  --mono:"IBM Plex Mono",Consolas,"Courier New",monospace;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    color-scheme:dark;
+    --bg:#0f161b; --panel:#172129; --ink:#e7edf0; --muted:#97a6b0; --rule:#2c3a44;
+    --land:#575341; --water:#1d4650;
+    --geoid:#ff8d61; --ell:#74acff; --mix:#ff82c4; --hl:#3d3718;
+  }
+}
+:root[data-theme="dark"]{
+  color-scheme:dark;
+  --bg:#0f161b; --panel:#172129; --ink:#e7edf0; --muted:#97a6b0; --rule:#2c3a44;
+  --land:#575341; --water:#1d4650;
+  --geoid:#ff8d61; --ell:#74acff; --mix:#ff82c4; --hl:#3d3718;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font-family:var(--body);font-size:15px;line-height:1.45}
+.wrap{max-width:1320px;margin:0 auto;padding:18px 20px 28px;display:flex;flex-direction:column;gap:14px}
+header{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 18px}
+h1{font-family:var(--display);font-weight:600;font-size:26px;letter-spacing:.01em;margin:0;text-wrap:balance}
+header p{margin:0;color:var(--muted);max-width:65ch}
+button{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--ell);outline-offset:2px}
+
+.story{background:var(--panel);border:1px solid var(--rule);border-radius:6px;padding:10px 12px;display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px}
+.story .text{flex:1 1 380px;min-width:0}
+.story .kicker{font-family:var(--mono);font-size:12px;color:var(--muted)}
+.story h2{font-family:var(--display);font-size:19px;margin:0;font-weight:600}
+.story p{margin:2px 0 0;max-width:80ch}
+.story .nav{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.btn{background:var(--bg);border:1px solid var(--rule);border-radius:5px;padding:7px 13px;cursor:pointer;font-weight:500}
+.btn:hover:not(:disabled){border-color:var(--ink)}
+.btn:disabled{opacity:.45;cursor:default}
+.btn.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.dots{display:flex;gap:5px}
+.dots span{width:8px;height:8px;border-radius:50%;border:1px solid var(--muted)}
+.dots span.on{background:var(--ink);border-color:var(--ink)}
+
+.main{display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:14px;align-items:start}
+@media (max-width:940px){.main{grid-template-columns:minmax(0,1fr)}}
+.stage{background:var(--panel);border:1px solid var(--rule);border-radius:6px;position:relative;height:min(78vh,820px);min-height:380px}
+canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab;border-radius:6px}
+canvas:active{cursor:grabbing}
+.hint{position:absolute;left:12px;bottom:9px;font-size:12.5px;color:var(--muted);pointer-events:none}
+
+.side{display:flex;flex-direction:column;gap:14px;min-width:0}
+.card{background:var(--panel);border:1px solid var(--rule);border-radius:6px;padding:12px 14px;display:flex;flex-direction:column;gap:10px}
+.card h3{font-family:var(--display);font-size:15px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;margin:0;color:var(--muted)}
+.seg{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--ink);border-radius:5px;overflow:hidden}
+.seg button{background:transparent;border:0;padding:8px 6px;cursor:pointer;font-weight:500;line-height:1.2}
+.seg button small{display:block;font-weight:400;font-size:12px;color:var(--muted)}
+.seg button[aria-pressed="true"]{background:var(--ink);color:var(--bg)}
+.seg button[aria-pressed="true"] small{color:var(--bg);opacity:.8}
+.layers{display:grid;grid-template-columns:1fr 1fr;gap:6px 12px}
+@media (max-width:400px){.layers{grid-template-columns:1fr}}
+.layers label{display:flex;align-items:center;gap:7px;cursor:pointer;min-width:0}
+.sw{flex:none;width:18px;height:0;border-top:3px solid var(--ink)}
+.sw.ground{border-top:8px solid var(--land)}
+.sw.geoid{border-color:var(--geoid)}
+.sw.ell{border-color:var(--ell)}
+.sw.ghost{border-top:2px dashed var(--ell)}
+.sw.grat{border-top:0;height:10px;width:18px;background:repeating-linear-gradient(90deg,var(--ell) 0 2px,transparent 2px 6px)}
+.sw.mix{border:2px solid var(--mix);width:11px;height:11px;border-radius:50%;margin:0 3.5px}
+.sw.plumb{border-top:2px dotted var(--ink)}
+.exag{display:flex;flex-direction:column;gap:4px}
+.exag .row{display:flex;justify-content:space-between;font-size:12.5px;color:var(--muted)}
+input[type=range]{width:100%;accent-color:var(--ink)}
+.small{font-size:12.5px;color:var(--muted);margin:0}
+
+table{border-collapse:collapse;width:100%}
+th,td{text-align:right;padding:5px 6px;border-bottom:1px solid var(--rule);vertical-align:top}
+th:first-child,td:first-child{text-align:left;padding-left:0}
+thead th{font-weight:500;font-size:12.5px;color:var(--muted)}
+td.num{font-family:var(--mono);font-size:12.5px;font-variant-numeric:tabular-nums;white-space:nowrap}
+td:first-child small{display:block;color:var(--muted);font-size:12px}
+.act{background:var(--hl)}
+.callout{border-left:4px solid var(--mix);padding:6px 10px;background:var(--bg);margin:0}
+.callout b{font-family:var(--mono);font-weight:500}
+svg{display:block;width:100%;height:auto}
+svg text{font-family:var(--body);font-size:12px;fill:var(--ink)}
+svg text.v{font-family:var(--mono)}
+footer{color:var(--muted);font-size:13px;max-width:100ch}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Geoid, ellipsoid and datum</h1>
+    <p>A slice through the Earth. Three different things, drawn as three different layers.</p>
+  </header>
+
+  <section class="story" aria-label="Walkthrough">
+    <div class="text" aria-live="polite">
+      <div class="kicker" id="kicker"></div>
+      <h2 id="stepTitle"></h2>
+      <p id="stepText"></p>
+    </div>
+    <div class="nav">
+      <div class="dots" id="dots" aria-hidden="true"></div>
+      <button class="btn" id="back" type="button">Back</button>
+      <button class="btn primary" id="next" type="button">Next</button>
+      <button class="btn" id="play" type="button">Play</button>
+      <button class="btn" id="showAll" type="button">Show everything</button>
+    </div>
+  </section>
+
+  <div class="main">
+    <div class="stage" id="stage">
+      <canvas id="cv" tabindex="0" role="img" aria-label="Cross-section of the Earth showing the ground, geoid and ellipsoid. Use the left and right arrow keys to move the point."></canvas>
+      <div class="hint">Drag anywhere to move the point, or use the arrow keys.</div>
+    </div>
+
+    <aside class="side">
+      <div class="card">
+        <h3>Datum: where the ellipsoid is pinned</h3>
+        <div class="seg" role="group" aria-label="Datum">
+          <button type="button" id="dLocal" aria-pressed="true">Local fit<small>like NAD27</small></button>
+          <button type="button" id="dGlobal" aria-pressed="false">Global fit<small>like WGS84 or NAD83</small></button>
+        </div>
+        <h3>Layers</h3>
+        <div class="layers">
+          <label><input type="checkbox" id="L_ground"><span class="sw ground"></span>Ground and sea</label>
+          <label><input type="checkbox" id="L_geoid"><span class="sw geoid"></span>Geoid</label>
+          <label><input type="checkbox" id="L_ell"><span class="sw ell"></span>Ellipsoid</label>
+          <label><input type="checkbox" id="L_grat"><span class="sw grat"></span>Latitude marks</label>
+          <label><input type="checkbox" id="L_ghost"><span class="sw ghost"></span>Other datum</label>
+          <label><input type="checkbox" id="L_plumb"><span class="sw plumb"></span>Height line</label>
+          <label><input type="checkbox" id="L_mix"><span class="sw mix"></span>Datum mix-up</label>
+        </div>
+        <div class="exag">
+          <div class="row"><label for="exag">Exaggeration</label><span id="exagVal"></span></div>
+          <input type="range" id="exag" min="0" max="100" step="1">
+          <p class="small" id="exagNote"></p>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>The point, measured two ways</h3>
+        <table>
+          <thead><tr><th></th><th id="hLocal">Local datum</th><th id="hGlobal">Global datum</th></tr></thead>
+          <tbody>
+            <tr><td>Latitude<small id="merid"></small></td><td class="num" id="latL"></td><td class="num" id="latG"></td></tr>
+            <tr><td>GPS height, h<small>above the ellipsoid</small></td><td class="num" id="hL"></td><td class="num" id="hG"></td></tr>
+            <tr><td>Geoid height, N<small>geoid above ellipsoid</small></td><td class="num" id="nL"></td><td class="num" id="nG"></td></tr>
+            <tr><td>Map elevation, H<small>above the geoid</small></td><td class="num" id="eL"></td><td class="num" id="eG"></td></tr>
+          </tbody>
+        </table>
+        <p class="callout" id="callout"></p>
+      </div>
+
+      <div class="card">
+        <h3>Heights at the point</h3>
+        <svg id="col" viewBox="0 0 330 170" role="img" aria-label="Diagram of the ground, geoid and ellipsoid levels at the point"></svg>
+        <p class="small">Spacing is schematic. The elevation above the geoid stays the same whichever datum you use. The GPS height does not.</p>
+      </div>
+    </aside>
+  </div>
+
+  <footer>
+    This is an illustration, not a geoid model. The ellipsoid sizes are the real Clarke 1866 and WGS84 figures, but the geoid bumps, terrain and datum offset are invented and tuned to give realistic sizes: geoid heights within about 100 m, and datum shifts of tens to a few hundred metres. The slice runs along the 75° W and 105° E meridians, so only latitude changes here. On the real Earth, longitude shifts too.
+  </footer>
+</div>
+
+<script>
+(function(){
+"use strict";
+// ---------- Model (real units, metres) ----------
+const G={a:6378137,f:1/298.257223563};        // WGS84
+const L={a:6378206.4,f:1/294.978698214};      // Clarke 1866
+const e2=o=>o.f*(2-o.f);
+const RAD=Math.PI/180, TAU=2*Math.PI;
+const TH0=40*RAD;                              // where the local datum is fitted
+function N(t){return 48*Math.sin(2*t+2.2)+30*Math.sin(3*t+0.4)+22*Math.sin(5*t+1.1)-8}
+function Hraw(t){
+  const s=0.5*Math.sin(t-0.2)+0.45*Math.sin(2*t+0.3)+0.3*Math.sin(3*t+1.2)+0.15*Math.sin(7*t)+0.12*Math.sin(13*t+0.5)+0.07*Math.sin(23*t+2);
+  return Math.max(-420,600*s);
+}
+// Choose the local ellipsoid's centre so it touches the geoid, with the same slope, at TH0.
+const OFF=(function(){
+  const eps=1e-4,n0=N(TH0),n1=(N(TH0+eps)-N(TH0-eps))/(2*eps);
+  const c0=L.a-G.a,c2=L.a*L.f-G.a*G.f,s=Math.sin(TH0),c=Math.cos(TH0);
+  const A=n0-c0+c2*s*s,B=n1+2*c2*s*c;
+  return{dx:A*c-B*s,dz:A*s+B*c};
+})();
+function toXZ(o,t,h){const s=Math.sin(t),c=Math.cos(t),Nn=o.a/Math.sqrt(1-e2(o)*s*s);return[(Nn+h)*c,(Nn*(1-e2(o))+h)*s]}
+function fromXZ(o,x,z){
+  const p=Math.abs(x),E=e2(o);let ph=Math.atan2(z,p*(1-E)),Nn;
+  for(let i=0;i<8;i++){Nn=o.a/Math.sqrt(1-E*Math.sin(ph)**2);ph=Math.atan2(z+E*Nn*Math.sin(ph),p)}
+  const h=p*Math.cos(ph)+z*Math.sin(ph)-o.a*Math.sqrt(1-E*Math.sin(ph)**2);
+  return{t:x>=0?ph:(ph>=0?Math.PI-ph:-Math.PI-ph),h};
+}
+function wrap(a){while(a>Math.PI)a-=TAU;while(a<=-Math.PI)a+=TAU;return a}
+// A place at global angle t and global ellipsoidal height h, as the local datum sees it.
+function local(t,h){const p=toXZ(G,t,h),r=fromXZ(L,p[0]-OFF.dx,p[1]-OFF.dz);return{d:wrap(r.t-t),h:r.h}}
+function merRadius(t){const E=e2(G);return G.a*(1-E)/Math.pow(1-E*Math.sin(t)**2,1.5)}
+
+const NS=720, aN=[],aH=[],aD=[],aS=[];
+for(let i=0;i<=NS;i++){const t=i/NS*TAU,l=local(t,0);aN.push(N(t));aH.push(Hraw(t));aD.push(-l.h);aS.push(l.d)}
+function samp(arr,t){let u=((t%TAU)+TAU)%TAU/TAU*NS;const i=Math.floor(u),f=u-i;return arr[i]*(1-f)+arr[Math.min(NS,i+1)]*f}
+
+// ---------- State ----------
+const DEF={ground:true,geoid:true,ell:true,grat:true,ghost:true,plumb:true,mix:true,datum:"local",exag:100,theta:45*RAD,step:-1};
+let state=Object.assign({},DEF);
+const STEPS=[
+ {t:"The ground",x:"This is the real surface: mountains, plains and sea. It is far too irregular to measure positions against.",
+  s:{ground:true,geoid:false,ell:false,grat:false,ghost:false,plumb:false,mix:false}},
+ {t:"The geoid",x:"The geoid is the level surface that mean sea level would follow if it ran on under the land. Gravity is uneven, so it is lumpy. Elevations on maps are measured up from it.",
+  s:{ground:true,geoid:true,ell:false,grat:false,ghost:false,plumb:false,mix:false}},
+ {t:"The ellipsoid",x:"The geoid is still too lumpy for coordinates. An ellipsoid is a smooth, slightly squashed shape that is simple enough to do the maths on. But where exactly do you put it?",
+  s:{ground:true,geoid:true,ell:true,grat:false,ghost:false,plumb:false,mix:false,datum:"global"}},
+ {t:"A local datum",x:"A datum pins the ellipsoid to the Earth. A local datum slides it until it hugs the geoid in one region. It fits beautifully there and badly on the far side of the planet. Latitude is read off this ellipsoid.",
+  s:{ground:true,geoid:true,ell:true,grat:true,ghost:false,plumb:false,mix:false,datum:"local"}},
+ {t:"A global datum",x:"A global datum centres the ellipsoid on the Earth's centre of mass, which is what satellites orbit. It is a fair fit everywhere and a perfect fit nowhere. Watch the latitude marks move.",
+  s:{ground:true,geoid:true,ell:true,grat:true,ghost:true,plumb:false,mix:false,datum:"global"}},
+ {t:"Same place, two answers",x:"The point has not moved, but its latitude differs between the two datums. Read a coordinate on one datum and plot it on the other, and you land at the open circle.",
+  s:{ground:true,geoid:true,ell:true,grat:true,ghost:true,plumb:false,mix:true,datum:"global"}},
+ {t:"Two kinds of height",x:"GPS measures height above the ellipsoid. A map elevation is height above the geoid. The difference between them is the geoid height, and it changes from place to place and from datum to datum.",
+  s:{ground:true,geoid:true,ell:true,grat:false,ghost:false,plumb:true,mix:false,datum:"global"}}
+];
+
+// ---------- Elements ----------
+const $=id=>document.getElementById(id);
+const cv=$("cv"),ctx=cv.getContext("2d"),stage=$("stage");
+const LAYERS=["ground","geoid","ell","grat","ghost","plumb","mix"];
+let W=600,Hh=600,mCur=1,anim=null,playTimer=null,col={};
+const reduce=window.matchMedia&&matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+function readColors(){
+  const cs=getComputedStyle(document.documentElement);
+  ["bg","panel","ink","muted","rule","land","water","geoid","ell","mix"].forEach(k=>col[k]=cs.getPropertyValue("--"+k).trim());
+}
+function resize(){
+  const r=stage.getBoundingClientRect(),dpr=window.devicePixelRatio||1;
+  W=Math.max(200,r.width);Hh=Math.max(200,r.height);
+  cv.width=Math.round(W*dpr);cv.height=Math.round(Hh*dpr);
+  ctx.setTransform(dpr,0,0,dpr,0,0);draw();
+}
+
+// ---------- Drawing ----------
+function scales(){
+  const E=state.exag/100;
+  return{Kf:Math.pow(12,E),Kg:Math.pow(5000,E),Kt:Math.pow(250,E)};
+}
+function draw(){
+  const k=scales(),cx=W/2,cy=Hh/2,R0=Math.min(W,Hh)*0.39;
+  const g=R0*k.Kg/G.a,tS=R0*k.Kt/G.a;
+  const rG=t=>R0*(1-G.f*k.Kf*Math.sin(t)**2);
+  const rGeoid=t=>rG(t)+g*samp(aN,t);
+  const rEll=(t,m)=>rG(t)+g*samp(aD,t)*m;
+  const rGround=t=>rGeoid(t)+tS*samp(aH,t);
+  const rSurf=t=>rGeoid(t)+tS*Math.max(0,samp(aH,t));
+  const X=(r,t)=>cx+r*Math.cos(t),Y=(r,t)=>cy-r*Math.sin(t);
+  const path=fn=>{ctx.beginPath();for(let i=0;i<=NS;i++){const t=i/NS*TAU,r=fn(t);i?ctx.lineTo(X(r,t),Y(r,t)):ctx.moveTo(X(r,t),Y(r,t))}ctx.closePath()};
+  const font=(px,w)=>{ctx.font=(w||400)+" "+px+"px 'IBM Plex Sans','Segoe UI',Arial,sans-serif"};
+  const small=Math.min(W,Hh)<460;
+
+  ctx.clearRect(0,0,W,Hh);
+  ctx.lineJoin="round";ctx.lineCap="round";
+
+  // compass
+  font(12);ctx.fillStyle=col.muted;ctx.textAlign="center";ctx.textBaseline="top";
+  ctx.fillText("North Pole",cx,8);ctx.textBaseline="bottom";ctx.fillText("South Pole",cx,Hh-28);
+  if(!small){ctx.textBaseline="middle";ctx.textAlign="right";ctx.fillText("75° W",W-10,cy);ctx.textAlign="left";ctx.fillText("105° E",10,cy)}
+
+  // body
+  if(state.ground){
+    path(rGeoid);ctx.fillStyle=col.water;ctx.fill();
+    path(rGround);ctx.fillStyle=col.land;ctx.fill();
+    ctx.strokeStyle=col.ink;ctx.globalAlpha=.55;ctx.lineWidth=1;ctx.stroke();ctx.globalAlpha=1;
+  }else{
+    path(rGeoid);ctx.fillStyle=col.bg;ctx.fill();
+  }
+  // misfit between geoid and the active ellipsoid
+  if(state.geoid&&state.ell){
+    ctx.beginPath();
+    for(let i=0;i<=NS;i++){const t=i/NS*TAU,r=rGeoid(t);i?ctx.lineTo(X(r,t),Y(r,t)):ctx.moveTo(X(r,t),Y(r,t))}
+    ctx.closePath();
+    for(let i=0;i<=NS;i++){const t=i/NS*TAU,r=rEll(t,mCur);i?ctx.lineTo(X(r,t),Y(r,t)):ctx.moveTo(X(r,t),Y(r,t))}
+    ctx.closePath();
+    ctx.fillStyle=col.ell;ctx.globalAlpha=.22;ctx.fill("evenodd");ctx.globalAlpha=1;
+  }
+  if(state.geoid){path(rGeoid);ctx.strokeStyle=col.geoid;ctx.lineWidth=2.5;ctx.stroke()}
+
+  if(state.ell){
+    const other=state.datum==="local"?0:1;
+    if(state.ghost){
+      path(t=>rEll(t,other));ctx.setLineDash([6,6]);ctx.strokeStyle=col.ell;ctx.globalAlpha=.7;ctx.lineWidth=1.5;ctx.stroke();ctx.setLineDash([]);ctx.globalAlpha=1;
+    }
+    path(t=>rEll(t,mCur));ctx.strokeStyle=col.ell;ctx.lineWidth=2.5;ctx.stroke();
+
+    if(state.grat){
+      font(small?10:11.5,500);ctx.textAlign="center";ctx.textBaseline="middle";
+      for(let dgr=-165;dgr<=180;dgr+=15){
+        const phi=dgr*RAD,t=phi-k.Kg*samp(aS,phi)*mCur,r=rEll(t,mCur),major=dgr%30===0;
+        ctx.beginPath();ctx.moveTo(X(r+ (major?7:4),t),Y(r+(major?7:4),t));ctx.lineTo(X(r-(major?9:5),t),Y(r-(major?9:5),t));
+        ctx.strokeStyle=col.ell;ctx.lineWidth=major?2:1.2;ctx.stroke();
+        if(major){
+          const a=Math.abs(dgr)<=90?dgr:(dgr>0?180-dgr:-180-dgr);
+          const lab=a===0?"0°":Math.abs(a)+"°"+(a>0?"N":"S");
+          ctx.fillStyle=col.ink;ctx.fillText(lab,X(r-24,t),Y(r-24,t));
+        }
+      }
+    }
+    // centres
+    const ex=cx+g*OFF.dx*mCur,ey=cy-g*OFF.dz*mCur,sep=Math.hypot(ex-cx,ey-cy);
+    ctx.strokeStyle=col.ink;ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(cx-6,cy);ctx.lineTo(cx+6,cy);ctx.moveTo(cx,cy-6);ctx.lineTo(cx,cy+6);ctx.stroke();
+    ctx.strokeStyle=col.ell;ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(ex-5,ey-5);ctx.lineTo(ex+5,ey+5);ctx.moveTo(ex-5,ey+5);ctx.lineTo(ex+5,ey-5);ctx.stroke();
+    if(!small){
+      font(12);ctx.textBaseline="middle";
+      if(sep<3){ctx.fillStyle=col.ink;ctx.textAlign="center";ctx.fillText("Ellipsoid centre = Earth's centre of mass",cx,cy+22)}
+      else{
+        ctx.fillStyle=col.ink;ctx.textAlign="left";ctx.fillText("Earth's centre of mass",cx+12,cy+12);
+        ctx.fillStyle=col.ell;ctx.textAlign="right";ctx.fillText("Ellipsoid centre",ex-10,ey-10);
+      }
+    }
+    // where the local datum is fitted
+    if(mCur>0.02){
+      const ro=R0+g*90+tS*620+10;
+      ctx.globalAlpha=mCur;ctx.strokeStyle=col.ell;ctx.lineWidth=4;ctx.beginPath();
+      for(let dgr=26;dgr<=54;dgr+=2){const t=dgr*RAD;dgr===26?ctx.moveTo(X(ro,t),Y(ro,t)):ctx.lineTo(X(ro,t),Y(ro,t))}
+      ctx.stroke();
+      font(12,500);ctx.fillStyle=col.ell;ctx.textAlign="left";ctx.textBaseline="middle";
+      ctx.fillText(small?"Fitted here":"Local datum fitted here",X(ro+8,24*RAD),Y(ro+8,24*RAD));
+      ctx.globalAlpha=1;
+    }
+  }
+
+  // the point
+  const tp=state.theta,rp=rSurf(tp),px=X(rp,tp),py=Y(rp,tp);
+  if(state.plumb){
+    const lo=Math.min(rGeoid(tp),state.ell?rEll(tp,mCur):1e9,rp)-26;
+    ctx.setLineDash([2,4]);ctx.strokeStyle=col.ink;ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(px,py);ctx.lineTo(X(lo,tp),Y(lo,tp));ctx.stroke();ctx.setLineDash([]);
+    const dot=(r,c)=>{ctx.beginPath();ctx.arc(X(r,tp),Y(r,tp),4,0,TAU);ctx.fillStyle=c;ctx.fill();ctx.strokeStyle=col.panel;ctx.lineWidth=1.5;ctx.stroke()};
+    if(state.geoid)dot(rGeoid(tp),col.geoid);
+    if(state.ell)dot(rEll(tp,mCur),col.ell);
+  }
+  if(state.mix){
+    const P=pointData(),tm=tp+k.Kg*P.d,rm=rSurf(tm),ra=Math.max(rp,rm)+14;
+    ctx.strokeStyle=col.mix;ctx.lineWidth=2;ctx.beginPath();
+    const n=24;for(let i=0;i<=n;i++){const t=tp+(tm-tp)*i/n;i?ctx.lineTo(X(ra,t),Y(ra,t)):ctx.moveTo(X(ra,t),Y(ra,t))}
+    ctx.stroke();
+    ctx.beginPath();ctx.moveTo(X(ra,tm),Y(ra,tm));ctx.lineTo(X(rm+7,tm),Y(rm+7,tm));ctx.stroke();
+    ctx.beginPath();ctx.arc(X(rm,tm),Y(rm,tm),6,0,TAU);ctx.fillStyle=col.panel;ctx.fill();ctx.lineWidth=2.5;ctx.stroke();
+    const tmid=(tp+tm)/2,rl=ra+15;
+    font(13,600);ctx.textAlign=Math.cos(tmid)>0.25?"left":Math.cos(tmid)<-0.25?"right":"center";ctx.textBaseline="middle";
+    const txt=Math.round(P.shift)+" m apart";
+    const lx=X(rl,tmid),ly=Y(rl,tmid),tw=ctx.measureText(txt).width;
+    const bx=ctx.textAlign==="left"?lx-4:ctx.textAlign==="right"?lx-tw-4:lx-tw/2-4;
+    ctx.fillStyle=col.panel;ctx.globalAlpha=.85;ctx.fillRect(bx,ly-10,tw+8,20);ctx.globalAlpha=1;
+    ctx.fillStyle=col.mix;ctx.fillText(txt,lx,ly);
+  }
+  ctx.beginPath();ctx.arc(px,py,7,0,TAU);ctx.fillStyle=col.ink;ctx.fill();ctx.strokeStyle=col.panel;ctx.lineWidth=2.5;ctx.stroke();
+}
+
+// ---------- Readouts ----------
+function pointData(){
+  const t=state.theta,n=N(t),H=Math.max(0,Hraw(t)),hG=n+H,l=local(t,hG);
+  return{t,H,hG,nG:n,hL:l.h,nL:l.h-H,d:l.d,shift:Math.abs(l.d)*merRadius(t)};
+}
+function fmtLat(t){
+  t=wrap(t);const lat=Math.abs(t)<=Math.PI/2?t:Math.sign(t)*(Math.PI-Math.abs(t));
+  let tot=Math.round(Math.abs(lat)/RAD*36000);
+  const dd=Math.floor(tot/36000);tot-=dd*36000;const mm=Math.floor(tot/600);tot-=mm*600;const ss=(tot/10).toFixed(1);
+  const pad=(v,n)=>String(v).padStart(n,"0");
+  return dd+"° "+pad(mm,2)+"′ "+pad(ss,4)+"″ "+(lat>=0?"N":"S");
+}
+const m1=v=>(v<0?"−":"")+Math.abs(v).toFixed(1)+" m";
+function readouts(){
+  const P=pointData(),loc=state.datum==="local";
+  $("latG").textContent=fmtLat(P.t);$("latL").textContent=fmtLat(P.t+P.d);
+  $("hG").textContent=m1(P.hG);$("hL").textContent=m1(P.hL);
+  $("nG").textContent=m1(P.nG);$("nL").textContent=m1(P.nL);
+  $("eG").textContent=m1(P.H);$("eL").textContent=m1(P.H);
+  $("merid").textContent=(Math.abs(wrap(P.t))<=Math.PI/2?"75° W":"105° E")+" meridian";
+  ["lat","h","n","e"].forEach(k=>{$(k+"L").classList.toggle("act",loc);$(k+"G").classList.toggle("act",!loc)});
+  $("hLocal").classList.toggle("act",loc);$("hGlobal").classList.toggle("act",!loc);
+  $("callout").innerHTML="Same place, two latitudes. Mix up the datums and you are <b>"+Math.round(P.shift)+" m</b> off on the ground.";
+  column(P,loc);
+}
+function column(P,loc){
+  const Nn=loc?P.nL:P.nG,h=loc?P.hL:P.hG,sea=P.H<0.5;
+  let lv=[{k:"geoid",v:0,name:sea?"Geoid and sea surface":"Geoid",c:"var(--geoid)"},{k:"ell",v:-Nn,name:"Ellipsoid ("+(loc?"local":"global")+")",c:"var(--ell)"}];
+  if(!sea)lv.push({k:"ground",v:P.H,name:"Ground",c:"var(--ink)"});
+  lv.sort((a,b)=>b.v-a.v);
+  const top=22,bot=150,lo=lv[lv.length-1].v,hi=lv[0].v,span=Math.max(1e-6,hi-lo);
+  lv.forEach((o,i)=>{const prop=(hi-o.v)/span,rank=lv.length>1?i/(lv.length-1):0;o.y=top+(bot-top)*(0.5*prop+0.5*rank)});
+  const y={};lv.forEach(o=>y[o.k]=o.y);if(sea)y.ground=y.geoid;
+  let s="";
+  lv.forEach(o=>{s+='<line x1="4" x2="326" y1="'+o.y+'" y2="'+o.y+'" stroke="'+o.c+'" stroke-width="2.5"/><text x="4" y="'+(o.y-5)+'">'+o.name+'</text>'});
+  const arrow=(x,ya,yb,label,val)=>{
+    if(Math.abs(ya-yb)<1)return'<text class="v" x="'+x+'" y="'+(ya+15)+'" text-anchor="middle">'+label+" "+val+"</text>";
+    const ymid=(ya+yb)/2,up=yb<ya?-1:1;
+    return'<line x1="'+x+'" x2="'+x+'" y1="'+ya+'" y2="'+yb+'" stroke="var(--ink)" stroke-width="1.5"/>'+
+      '<path d="M'+(x-4)+" "+(yb-up*6)+"L"+x+" "+yb+"L"+(x+4)+" "+(yb-up*6)+'" fill="none" stroke="var(--ink)" stroke-width="1.5"/>'+
+      '<rect x="'+(x+5)+'" y="'+(ymid-9)+'" width="74" height="18" fill="var(--panel)" opacity=".9"/>'+
+      '<text class="v" x="'+(x+8)+'" y="'+(ymid+4)+'">'+label+" "+val+"</text>";
+  };
+  s+=arrow(150,y.geoid,y.ground,"H",m1(P.H));
+  s+=arrow(60,y.ell,y.ground,"h",m1(h));
+  s+=arrow(240,y.ell,y.geoid,"N",m1(Nn));
+  $("col").innerHTML=s;
+}
+
+// ---------- UI sync ----------
+function syncUI(){
+  LAYERS.forEach(k=>$("L_"+k).checked=!!state[k]);
+  $("dLocal").setAttribute("aria-pressed",state.datum==="local");
+  $("dGlobal").setAttribute("aria-pressed",state.datum==="global");
+  $("exag").value=state.exag;
+  const k=scales(),f=v=>v>=100?Math.round(v/10)*10:v>=10?Math.round(v):v.toFixed(1);
+  $("exagVal").textContent=state.exag===0?"true scale":state.exag+"%";
+  $("exagNote").textContent=state.exag===0
+    ?"At true scale the three surfaces differ by less than a pixel. The Earth is very nearly a sphere."
+    :"Drawn with flattening ×"+f(k.Kf)+", geoid and datum offsets ×"+f(k.Kg).toLocaleString()+", terrain ×"+f(k.Kt)+".";
+  const i=state.step;
+  $("kicker").textContent=i<0?"Walkthrough":"Step "+(i+1)+" of "+STEPS.length;
+  $("stepTitle").textContent=i<0?"Everything at once":STEPS[i].t;
+  $("stepText").textContent=i<0?"All layers are on. Explore freely, or press Next to build the picture up one idea at a time.":STEPS[i].x;
+  $("back").disabled=i<0;$("next").disabled=i>=STEPS.length-1;
+  $("play").textContent=playTimer?"Pause":"Play";
+  $("dots").innerHTML=STEPS.map((_,j)=>'<span class="'+(j<=i?"on":"")+'"></span>').join("");
+  readouts();
+}
+function setDatum(){
+  const target=state.datum==="local"?1:0;
+  if(anim)cancelAnimationFrame(anim);
+  if(reduce||Math.abs(mCur-target)<1e-3){mCur=target;draw();return}
+  const from=mCur,t0=performance.now(),dur=1100;
+  (function tick(now){
+    let u=Math.min(1,(now-t0)/dur);u=u<.5?2*u*u:1-Math.pow(-2*u+2,2)/2;
+    mCur=from+(target-from)*u;draw();
+    if(u<1)anim=requestAnimationFrame(tick);else anim=null;
+  })(t0);
+}
+function update(){syncUI();setDatum()}
+function goStep(i){
+  state.step=i;
+  if(i<0)Object.assign(state,{ground:true,geoid:true,ell:true,grat:true,ghost:true,plumb:true,mix:true});
+  else Object.assign(state,STEPS[i].s);
+  update();
+}
+function stopPlay(){if(playTimer){clearInterval(playTimer);playTimer=null}}
+
+LAYERS.forEach(k=>$("L_"+k).addEventListener("change",e=>{state[k]=e.target.checked;update()}));
+$("dLocal").addEventListener("click",()=>{state.datum="local";update()});
+$("dGlobal").addEventListener("click",()=>{state.datum="global";update()});
+$("exag").addEventListener("input",e=>{state.exag=+e.target.value;update()});
+$("back").addEventListener("click",()=>{stopPlay();goStep(state.step-1)});
+$("next").addEventListener("click",()=>{stopPlay();goStep(Math.min(STEPS.length-1,state.step+1))});
+$("showAll").addEventListener("click",()=>{stopPlay();goStep(-1)});
+$("play").addEventListener("click",()=>{
+  if(playTimer){stopPlay();syncUI();return}
+  goStep(state.step>=STEPS.length-1||state.step<0?0:state.step+1);
+  playTimer=setInterval(()=>{if(state.step>=STEPS.length-1){stopPlay();syncUI()}else goStep(state.step+1)},7000);
+  syncUI();
+});
+
+function pointAt(e){
+  const r=cv.getBoundingClientRect(),x=e.clientX-r.left-W/2,y=-(e.clientY-r.top-Hh/2);
+  if(Math.hypot(x,y)<12)return;
+  state.theta=Math.atan2(y,x);readouts();draw();
+}
+let dragging=false;
+cv.addEventListener("pointerdown",e=>{dragging=true;try{cv.setPointerCapture(e.pointerId)}catch(_){ }pointAt(e)});
+cv.addEventListener("pointermove",e=>{if(dragging)pointAt(e)});
+["pointerup","pointercancel"].forEach(n=>cv.addEventListener(n,()=>{dragging=false}));
+cv.addEventListener("keydown",e=>{
+  const step=(e.shiftKey?5:1)*RAD;
+  if(e.key==="ArrowLeft"||e.key==="ArrowUp")state.theta=wrap(state.theta+step);
+  else if(e.key==="ArrowRight"||e.key==="ArrowDown")state.theta=wrap(state.theta-step);
+  else return;
+  e.preventDefault();readouts();draw();
+});
+
+// theme and size changes
+new MutationObserver(()=>{readColors();draw()}).observe(document.documentElement,{attributes:true,attributeFilter:["data-theme"]});
+if(window.matchMedia)matchMedia("(prefers-color-scheme: dark)").addEventListener("change",()=>{readColors();draw()});
+if(window.ResizeObserver)new ResizeObserver(resize).observe(stage);else addEventListener("resize",resize);
+if(document.fonts&&document.fonts.ready)document.fonts.ready.then(draw);
+
+function start(saved){
+  if(saved&&typeof saved==="object")for(const k in DEF)if(typeof saved[k]===typeof DEF[k])state[k]=saved[k];
+  if(!(state.step>=-1&&state.step<STEPS.length))state.step=-1;
+  mCur=state.datum==="local"?1:0;
+  readColors();syncUI();resize();
+}
+const hot=window.claude&&window.claude.hot;
+if(hot&&hot.snapshot)hot.snapshot(()=>state);
+if(hot&&hot.ready)hot.ready(start);else start(hot&&hot.data||{});
+})();
+</script>
+</body>
+</html>
